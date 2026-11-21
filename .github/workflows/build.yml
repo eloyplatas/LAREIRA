@@ -23,7 +23,7 @@ jobs:
           - name: windows-x64
             os: windows-latest
           - name: macos-universal
-            os: macos-14
+            os: macos-latest
     steps:
       - uses: actions/checkout@v4
 
