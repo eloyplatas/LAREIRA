@@ -14,9 +14,33 @@
 #include <thread>
 #include <vector>
 #include <cstdint>
+#include <cmath>
 #include "LoopUnit.h"
 
 namespace lareira {
+
+// opciones de Rubber Band elegidas por el usuario (motor, ventana, transitorios...)
+struct RbConfig {
+    int engine = 0;        // 0 R3 (Finer), 1 R2 (Faster)
+    int window = 0;        // 0 estandar, 1 corta, 2 larga
+    int transients = 0;    // 0 nitidos (crisp), 1 mixtos, 2 suaves     (R2)
+    int detector = 0;      // 0 compuesto, 1 percusivo, 2 suave          (R2)
+    int phase = 0;         // 0 laminar, 1 independiente                 (R2)
+    int smoothing = 0;     // 0 off, 1 on                                (R2)
+    int pitch = 0;         // 0 alta consistencia, 1 alta calidad, 2 alta velocidad
+    int channels = 0;      // 0 juntos, 1 separados
+    bool formants = false; // conservar formantes
+    float formantSemis = 0.0f;   // desplazar formantes (R3)
+    int flags(bool realtime) const;
+    double formantScale() const;  // 0 = automatico
+    uint64_t hash() const {
+        return (uint64_t) engine | ((uint64_t) window << 2) | ((uint64_t) transients << 4) | ((uint64_t) detector << 6)
+             | ((uint64_t) phase << 8) | ((uint64_t) smoothing << 9) | ((uint64_t) channels << 10) | ((uint64_t) formants << 11)
+             | ((uint64_t) (int) std::lround(formantSemis * 10.0f + 500.0f) << 12);
+    }
+    bool operator==(const RbConfig& o) const { return hash() == o.hash() && pitch == o.pitch; }
+    bool operator!=(const RbConfig& o) const { return !(*this == o); }
+};
 
 struct CacheBuf {
     std::vector<float> L, R;
@@ -40,6 +64,8 @@ public:
     void request(int semis);           // pedir con prioridad
     void tick() { blockCounter.fetch_add(1, std::memory_order_release); }
     std::atomic<bool> formants { false };   // la clave publicada debe incluirlo
+    void setConfig(const RbConfig& c) { const std::lock_guard<std::mutex> l(cfgMutex); cfg = c; }
+    RbConfig config() const { const std::lock_guard<std::mutex> l(cfgMutex); return cfg; }
 
     // ---------- hilo de render ----------
     // hace una unidad de trabajo; devuelve true si hizo algo
@@ -69,6 +95,8 @@ private:
     std::atomic<int> readyN { 0 };
     std::atomic<int> rendering { -999 };
 
+    mutable std::mutex cfgMutex;
+    RbConfig cfg;
     // solo hilo de render
     std::vector<std::unique_ptr<CacheBuf>> owned;
     struct Retired { std::unique_ptr<CacheBuf> buf; uint64_t stamp; };

@@ -15,6 +15,10 @@ public:
     juce::Font getPopupMenuFont() override;
     void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&,
                               bool over, bool down) override;
+    void drawComboBox(juce::Graphics&, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox&) override;
+    void positionComboBoxText(juce::ComboBox&, juce::Label&) override;
+    void drawLinearSlider(juce::Graphics&, int x, int y, int w, int h, float pos, float minPos, float maxPos,
+                          juce::Slider::SliderStyle, juce::Slider&) override;
 };
 
 // destino de MIDI learn de un control de la GUI
@@ -28,16 +32,21 @@ struct Learnable { juce::Component* comp; std::function<int()> target; };
 class ParamGrid : public juce::Component
 {
 public:
-    ParamGrid(LareiraProcessor& p, std::vector<Learnable>& learn, int cellW, int cellH);
+    // fine = filas finas (16 px): los controles ocupan mas filas (mando 6, combo 3, boton 2)
+    ParamGrid(LareiraProcessor& p, std::vector<Learnable>& learn, int cellW, int cellH, bool fine = false);
     ~ParamGrid() override;
 
     juce::Slider& knob(const juce::String& id, const juce::String& label, int gx, int gy, bool perLoop = true);
     juce::Slider& hslider(const juce::String& id, const juce::String& label, int gx, int gy, int gw, bool perLoop = true);
-    juce::ComboBox& combo(const juce::String& id, const juce::String& label, int gx, int gy, int gw = 2, bool perLoop = true);
+    juce::ComboBox& combo(const juce::String& id, const juce::String& label, int gx, int gy, int gw = 2, bool perLoop = true,
+                          std::vector<std::pair<int, juce::String>> headings = {});
     juce::TextButton& toggle(const juce::String& id, const juce::String& text, int gx, int gy, int gw = 1, int gh = 1, bool perLoop = true);
     juce::TextButton& action(int action, const juce::String& text, int gx, int gy, int gw = 1, int gh = 1);
     juce::TextButton& momentary(int action, const juce::String& text, int gx, int gy, int gw = 1, int gh = 1);
     void section(const juce::String& text, int gx, int gy, int gw);
+    void card(const juce::String& title, int gx, int gy, int gw, int gh, juce::Colour accent = juce::Colour());
+    void setCentred(bool c) { centred = c; }
+    int kH = 3, cH = 2, bH = 1, sH = 2;     // alturas por defecto (en filas)
     void note(const juce::String& text, int gx, int gy, int gw, int gh = 1);
     void place(juce::Component& c, int gx, int gy, int gw, int gh, std::function<int()> target = {}, const juce::String& label = {});
 
@@ -53,7 +62,11 @@ private:
     LareiraProcessor& proc;
     std::vector<Learnable>& learn;
     int cw, ch;
+    int ox = 0, oy = 0;
+    bool centred = true;
     int curLoop = -1;
+    struct Card { juce::String title; int gx, gy, gw, gh; juce::Colour accent; };
+    std::vector<Card> cards;
     struct Item { juce::Component* c; int gx, gy, gw, gh; juce::String label; };
     struct Bind { int kind; juce::String id; juce::Component* c; };   // 0 slider, 1 combo, 2 boton
     struct Text { juce::String text; int gx, gy, gw, gh; bool header; };
@@ -133,6 +146,8 @@ private:
     juce::Slider trimA, trimB;
     juce::ToggleButton snap { "Ajustar a corcheas" };
     juce::Label libLabel;
+    juce::TextButton resetBtn;
+    std::vector<std::unique_ptr<juce::Component>> owned_;
     double snapTo(double secs) const;
 };
 
@@ -146,9 +161,12 @@ public:
     void resized() override;
     void refresh();
     void setPage(int p);
+    void saveMapDialog();
+    void loadMapDialog();
 
     struct Pad : juce::Component, juce::SettableTooltipClient {
         LareiraProcessor* proc = nullptr; int k = 0; int kind = 0; bool down = false;   // 0 gesto, 1 recall, 2 memoria
+        int lastFlash = 0; double flashT = -1.0e9;
         void paint(juce::Graphics&) override;
         void mouseDown(const juce::MouseEvent&) override;
         void mouseUp(const juce::MouseEvent&) override;
@@ -188,9 +206,15 @@ public:
 
 private:
     void timerCallback() override;
+    void layoutCanvas();
+    void paintCanvas(juce::Graphics&);
+    struct Canvas : juce::Component { std::function<void(juce::Graphics&)> painter; void paint(juce::Graphics& g) override { if (painter) painter(g); } };
 
     LareiraProcessor& proc;
     LareiraLook look;
+    juce::TooltipWindow tips { this, 600 };
+    Canvas canvas;
+    bool sizeReady = false;
     int lastSeenCounter = 0;
     juce::uint32 lastMidiTime = 0;
     int lastLearnVersion = 0;
@@ -202,7 +226,7 @@ private:
     std::unique_ptr<ParamGrid> header, perf;
     GlobalPanel::Pad pPat[lareira::kNumPatterns], pRec[lareira::kNumRecalls], pMem[lareira::kNumMemories];
     std::unique_ptr<LearnOverlay> overlay;
-    juce::TextButton bLearn { "MIDI LEARN" }, bMap { "MAPA" }, bClearMap { "BORRAR MAPA" };
+    juce::TextButton bLearn { "MIDI LEARN" }, bMap { "MAPA MIDI" };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LareiraEditor)
 };

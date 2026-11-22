@@ -8,6 +8,28 @@ using RubberBand::RubberBandStretcher;
 
 namespace lareira {
 
+int RbConfig::flags(bool realtime) const
+{
+    using R = RubberBandStretcher;
+    int o = realtime ? R::OptionProcessRealTime : R::OptionProcessOffline;
+    o |= engine == 1 ? R::OptionEngineFaster : R::OptionEngineFiner;
+    o |= window == 1 ? R::OptionWindowShort : (window == 2 ? R::OptionWindowLong : R::OptionWindowStandard);
+    o |= transients == 1 ? R::OptionTransientsMixed : (transients == 2 ? R::OptionTransientsSmooth : R::OptionTransientsCrisp);
+    o |= detector == 1 ? R::OptionDetectorPercussive : (detector == 2 ? R::OptionDetectorSoft : R::OptionDetectorCompound);
+    o |= phase == 1 ? R::OptionPhaseIndependent : R::OptionPhaseLaminar;
+    o |= smoothing == 1 ? R::OptionSmoothingOn : R::OptionSmoothingOff;
+    if (realtime) o |= pitch == 1 ? R::OptionPitchHighQuality : (pitch == 2 ? R::OptionPitchHighSpeed : R::OptionPitchHighConsistency);
+    o |= channels == 1 ? R::OptionChannelsApart : R::OptionChannelsTogether;
+    o |= (formants || std::abs(formantSemis) > 0.01f) ? R::OptionFormantPreserved : R::OptionFormantShifted;
+    o |= R::OptionThreadingNever;
+    return o;
+}
+
+double RbConfig::formantScale() const
+{
+    return std::abs(formantSemis) > 0.01f ? std::pow(2.0, formantSemis / 12.0) : 0.0;
+}
+
 CacheBank::CacheBank()
 {
     for (auto& s : slots) s.store(nullptr);
@@ -93,10 +115,9 @@ bool CacheBank::renderOne(int semis, double sr)
         inR[(size_t) i] = srcR[(size_t) idx];
     }
 
-    RubberBandStretcher rb((size_t) sr, 2,
-        RubberBandStretcher::OptionProcessOffline | RubberBandStretcher::OptionEngineFiner
-        | (formants.load() ? RubberBandStretcher::OptionFormantPreserved : 0),
-        1.0, std::pow(2.0, semis / 12.0));
+    const RbConfig rc = config();
+    RubberBandStretcher rb((size_t) sr, 2, rc.flags(false), 1.0, std::pow(2.0, semis / 12.0));
+    if (rc.formantScale() > 0.0) rb.setFormantScale(rc.formantScale());
     const size_t chunk = 16384;
     rb.setExpectedInputDuration((size_t) total);
     rb.setMaxProcessSize(chunk);

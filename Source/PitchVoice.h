@@ -14,13 +14,11 @@ namespace lareira {
 
 class PitchVoice {
 public:
-    enum Quality { High = 0, Light = 1 };
-
     PitchVoice();
     ~PitchVoice();
 
     // hilo no-RT
-    void prepare(double sampleRate, int maxBlock, Quality q);
+    void prepare(double sampleRate, int maxBlock, const RbConfig& cfg);
 
     // hilo de audio, una vez por bloque del host.
     // v: vista del loop ANTES de que el nucleo procese este bloque.
@@ -28,7 +26,7 @@ public:
     // semis: transposicion deseada (0 = sin transponer).
     void process(const LoopView& v, float* coreL, float* coreR, int n, int semis,
                  const CacheBank* bank = nullptr, float bend = 0.0f, float glideMs = 0.0f);
-    void setFormants(bool on);
+    void setFormants(bool on, float semis = 0.0f);   // en vivo
     void setHostBlock(int n) { hostBlock = n; }
 
     void reset();
@@ -71,6 +69,8 @@ private:
     int lastStartLatency = 0;
     float lastStateGain = 1.0f;
     bool formants = false;
+    float formantSemis = 0.0f;
+    RbConfig rcfg;
     int hostBlock = 0;
     float contPitch = 0.0f, appliedPitch = 0.0f, glideFrom = 0.0f, glideTo = 0.0f;
     // reproduccion desde la cache (arranque instantaneo de nota)

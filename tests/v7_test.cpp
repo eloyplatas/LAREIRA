@@ -324,7 +324,7 @@ int main(int, char**)
         tap(*r, AgPat1 + 1);
         check(r->tp->patStat[1].state.load() == 4, "toque: parar");
         act(*r, AgPat1 + 1, true); r->run(0.8); act(*r, AgPat1 + 1, false);
-        check(r->tp->patStat[1].state.load() == 0, "mantener: borrar");
+        check(r->tp->patStat[1].state.load() == 1 && r->tp->patStat[1].events.load() == 0, "mantener: vaciar y armar (v0.8)");
         // doble toque = overdub
         tap(*r, AgPat1); r->run(0.05); tap(*r, AgPat1);
         check(r->tp->patStat[0].state.load() == 3 && r->tp->patStat[0].overdub.load(), "doble toque: overdub");
@@ -487,8 +487,8 @@ int main(int, char**)
         ed->setVisible(true);
         auto* te = dynamic_cast<LareiraEditor*>(ed.get());
         check(te != nullptr && ed->getWidth() <= 1600 && ed->getHeight() <= 1000, "ventana 1600 x 1000");
-        const char* names[] = { "mezcla", "fx", "tiempo", "edicion", "pasos", "cabezales" };
-        for (int pg = 0; pg < 6; ++pg) {
+        const char* names[] = { "mezcla", "fx", "cinta", "tiempo", "edicion", "pasos", "cabezales" };
+        for (int pg = 0; pg < 7; ++pg) {
             te->showPage(pg, pg < 3 ? pg : 0);
             te->refreshAll();
             auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 1.0f);
@@ -506,7 +506,7 @@ int main(int, char**)
                 walk(ch);
             }
         };
-        for (int pg = 0; pg < 6; ++pg) { te->showPage(pg, pg < 3 ? pg : 0); walk(ed.get()); }
+        for (int pg = 0; pg < 7; ++pg) { te->showPage(pg, pg < 3 ? pg : 0); walk(ed.get()); }
         std::snprintf(t, sizeof t, "controles fuera de la ventana: %d", out);
         check(out == 0, t);
     }

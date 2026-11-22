@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Lareira VERSION 0.7.0 LANGUAGES C CXX)
+project(Lareira VERSION 0.8.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -87,6 +87,7 @@ if (LAREIRA_TESTS)
     lareira_test(LareiraV5Test    tests/v5_test.cpp)
     lareira_test(LareiraV6Test    tests/v6_test.cpp)
     lareira_test(LareiraV7Test    tests/v7_test.cpp)
+    lareira_test(LareiraV8Test    tests/v8_test.cpp)
 
     juce_add_console_app(LareiraHostTest PRODUCT_NAME "LareiraHostTest")
     target_sources(LareiraHostTest PRIVATE tests/host_test.cpp)

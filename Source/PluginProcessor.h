@@ -53,6 +53,7 @@ enum Action {
     AcMul2, AcMul3, AcMul4, AcDiv2, AcDiv4, AcUndoEdit, AcLibNext, AcLibPrev,
     AcMulti, AcSusRec, AcSusOvr, AcSusMute, AcSusRev, AcSusRpl, AcSusHalf, AcVinyl, AcFreeze, AcStepOn,
     AcCueRec, AcStepClear, AcStepRand, AcResync, AcTrimApply, AcLockClear,
+    AcResetParams,
     AcLoopCount,
     // globales: id = 1000 + accion
     AgAllStartStop = 1000, AgBounce, AgMarkAll, AgPartA, AgPartB, AgPartC, AgPartD, AgMetro,
@@ -60,6 +61,10 @@ enum Action {
     AgPat1, AgPatLast = AgPat1 + kNumPatterns - 1, AgRecall1, AgRecallLast = AgRecall1 + kNumRecalls - 1,
     AgRecallShift, AgRecallClear, AgPatStopAll, AgResyncAll,
     AgMem1, AgMemLast = AgMem1 + kNumMemories - 1, AgMemClear,
+    // v0.8: vaciar un hueco concreto (menu del clic derecho)
+    AgPatClr1, AgPatClrLast = AgPatClr1 + kNumPatterns - 1,
+    AgRecClr1, AgRecClrLast = AgRecClr1 + kNumRecalls - 1,
+    AgMemClr1, AgMemClrLast = AgMemClr1 + kNumMemories - 1,
     AgCount
 };
 
@@ -190,9 +195,22 @@ public:
     // grabadores de gestos y recalls
     std::array<lareira::PatStatus, lareira::kNumPatterns> patStat;
     std::array<std::atomic<bool>, lareira::kNumRecalls> recallFull {};
-    std::atomic<bool> recallShift { false };      // GUARDAR mantenido: recall y memorias guardan
+    std::atomic<bool> recallShift { false };      // (compatibilidad) GUARDAR mantenido
     std::array<std::atomic<bool>, lareira::kNumMemories> memFull {};
-    std::atomic<float> clockBpm { 0.0f };          // tempo del reloj MIDI que sale (0 = parado)
+    // v0.8: pulsacion larga = guardar; se marca para que la GUI lo muestre
+    std::array<std::atomic<float>, lareira::kNumRecalls> recallHold {};
+    std::array<std::atomic<float>, lareira::kNumMemories> memHold {};
+    std::array<std::atomic<float>, lareira::kNumPatterns> patHold {};
+    std::array<std::atomic<int>, lareira::kNumRecalls + lareira::kNumMemories> slotFlash {};   // contador de guardados
+    static constexpr double kLongPress = 0.5;    // segundos
+    // v0.8: mapas MIDI a fichero
+    bool saveMidiMap(const juce::File& f) const;
+    bool loadMidiMap(const juce::File& f, juce::String& err);
+    std::unique_ptr<juce::XmlElement> mapsToXml() const;
+    int mapsFromXml(const juce::XmlElement& x);
+    std::array<std::atomic<float>, lareira::kNumLoops> disint {};   // desintegracion actual (GUI)
+    std::atomic<float> clockBpm { 0.0f };
+    std::atomic<float> editorScale { 1.0f };       // tamano de la ventana (se guarda con el proyecto)          // tempo del reloj MIDI que sale (0 = parado)
     bool setClockDevice(const juce::String& id) { return clockOut.open(id); }
     juce::String clockDevice() const { return clockOut.deviceId(); }
     lareira::ClockOut clockOut;
@@ -454,6 +472,18 @@ private:
     void parameterGestureChanged(int, bool) override {}
     std::vector<char> recordable;
     struct PatEv { long long t; int kind; int id; float val; };     // kind 0 parametro, 1 accion on, 2 accion off
+    struct SlotPress { long long downAt = -1; bool saved = false; };
+    std::array<SlotPress, lareira::kNumRecalls> recPress;
+    std::array<SlotPress, lareira::kNumMemories> memPress;
+    void slotTick();
+    std::array<std::vector<int>, lareira::kNumLoops> perLoopParams;
+    lareira::RbConfig rbCfg() const;
+    lareira::RbConfig lastRb;
+    bool rbPrepared = false;
+    // delay/reverb v0.8
+    std::vector<float> preL, preR; long prePos = 0;
+    float dTone[2] = { 0, 0 }, dLow[2] = { 0, 0 }, rLow[2] = { 0, 0 }, rHigh[2] = { 0, 0 };
+    double dModPh = 0.0; double dCur = -1.0; long delTail = 0;
     struct Pattern {
         int state = 0; bool overdub = false;
         std::array<PatEv, lareira::kPatEvents> ev {};
@@ -512,7 +542,10 @@ private:
             *harm, *hkey, *hscale, *fadetime, *rthresh, *countin, *nparts, *seqadv, *defmap,
             *tfollow, *fixmode, *htransport, *metro, *metrolevel, *fitimport, *group,
             *multimode, *reclen, *afterrec, *kbdfunc, *nslices, *midifb, *fbbase, *mixloops,
-            *deltime, *delfb, *revsize, *xfade, *patquant, *clockout, *clockmaster, *clockbeats;
+            *deltime, *delfb, *revsize, *xfade, *patquant, *clockout, *clockmaster, *clockbeats,
+            *rbengine, *rbpitch, *rbtrans, *rbdetect, *rbphase, *rbsmooth, *rbchan, *rbformant,
+            *delms, *delmode, *deltone, *dellow, *delmod, *dellevel, *del2rev,
+            *revdamp, *revwidth, *revpre, *revlow, *revhigh, *revlevel, *revfreeze;
     } g {};
     struct LP {
         std::atomic<float> *level, *pan, *fb, *lsync, *transp, *kbd, *win, *winstart, *stut, *stutdiv,
@@ -520,8 +553,10 @@ private:
             *fine, *slip, *speed,
             *fbplay, *restart, *input, *pgroup, *fan, *faact, *slicer, *slicedepth, *trem, *tremdepth, *trempan,
             *isolo, *isomid, *isohi, *lofi, *delsend, *revsend, *freeze, *stepon,
-            *wpos, *wlen, *phase, *skew, *ovrlaps, *resetbars, *autoprob, *autogrid, *cuerec;
-        std::atomic<float>* afx[10];
+            *wpos, *wlen, *phase, *skew, *ovrlaps, *resetbars, *autoprob, *autogrid, *cuerec,
+            *hdry, *drive, *filtres, *chorus, *flanger, *ring, *ringfreq, *comp, *width,
+            *tapeon, *wow, *wowrate, *flutter, *flutrate, *tsat, *thiss, *tage, *tdrop, *tdisint, *tdisvel;
+        std::atomic<float>* afx[lareira::kNumStepFx];
         std::atomic<float>* hlvl[3]; std::atomic<float>* hrate[3]; std::atomic<float>* hoff[3]; std::atomic<float>* hpan[3];
     };
     std::array<LP, lareira::kNumLoops> lp {};

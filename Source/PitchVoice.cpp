@@ -22,19 +22,17 @@ long PitchVoice::wrap(long p, unsigned long len)
     return p < 0 ? p + L : p;
 }
 
-void PitchVoice::prepare(double sampleRate, int maxBlk, Quality q)
+void PitchVoice::prepare(double sampleRate, int maxBlk, const RbConfig& cfg)
 {
     sr = sampleRate;
     maxBlock = std::max(1, maxBlk);
-    int opts = RubberBandStretcher::OptionProcessRealTime
-             | RubberBandStretcher::OptionEngineFiner
-             | RubberBandStretcher::OptionPitchHighConsistency
-             | RubberBandStretcher::OptionChannelsTogether;
-    if (q == Light) opts |= RubberBandStretcher::OptionWindowShort;
+    rcfg = cfg;
+    formants = cfg.formants; formantSemis = cfg.formantSemis;
+    const int opts = cfg.flags(true);
     for (auto& s : st) {
         s.rb = std::make_unique<RubberBandStretcher>((size_t) sampleRate, 2, opts, 1.0, 1.0);
         s.rb->setMaxProcessSize(kFeedChunk);
-        if (formants) s.rb->setFormantOption(RubberBandStretcher::OptionFormantPreserved);
+        if (cfg.formantScale() > 0.0) s.rb->setFormantScale(cfg.formantScale());
         s.mode = Stream::Idle;
         s.gain = s.gainTarget = 0.0f;
     }
@@ -137,13 +135,18 @@ void PitchVoice::startPriming(Stream& s, const LoopView& v, int semis, long ps)
     s.gain = s.gainTarget = 0.0f;
 }
 
-void PitchVoice::setFormants(bool on)
+void PitchVoice::setFormants(bool on, float semis)
 {
-    if (on == formants) return;
-    formants = on;
+    if (on == formants && semis == formantSemis) return;
+    formants = on; formantSemis = semis;
+    const bool pres = on || std::fabs(semis) > 0.01f;
+    const double sc = std::fabs(semis) > 0.01f ? std::pow(2.0, semis / 12.0) : 0.0;
     for (auto& s : st)
-        if (s.rb) s.rb->setFormantOption(on ? RubberBandStretcher::OptionFormantPreserved
-                                            : RubberBandStretcher::OptionFormantShifted);
+        if (s.rb) {
+            s.rb->setFormantOption(pres ? RubberBandStretcher::OptionFormantPreserved
+                                        : RubberBandStretcher::OptionFormantShifted);
+            s.rb->setFormantScale(sc);
+        }
 }
 
 void PitchVoice::process(const LoopView& v, float* coreL, float* coreR, int n, int semis,

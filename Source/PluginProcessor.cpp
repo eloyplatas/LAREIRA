@@ -35,7 +35,7 @@ APVTS::ParameterLayout LareiraProcessor::createLayout()
     l.add(std::make_unique<AudioParameterChoice>(pid("quant"), "Cuantizacion", StringArray { "Off", "Ciclo", "Corchea", "Loop" }, 1));
     l.add(std::make_unique<AudioParameterInt>(pid("eighths"), "Corcheas por ciclo", 1, 64, 8));
     l.add(std::make_unique<AudioParameterFloat>(pid("monitor"), "Monitor de entrada", NormalisableRange<float>(0.0f, 1.0f), 1.0f, pct));
-    l.add(std::make_unique<AudioParameterChoice>(pid("quality"), "Calidad del pitch", StringArray { "Alta (R3)", "Ligera (R3 ventana corta)" }, 0));
+    l.add(std::make_unique<AudioParameterChoice>(pid("quality"), "Ventana de analisis", StringArray { "Estandar", "Corta (menos latencia)", "Larga (solo R2)" }, 0));
     l.add(std::make_unique<AudioParameterInt>(pid("root"), "Nota raiz", 0, 127, 60, noteAttr));
     l.add(std::make_unique<AudioParameterInt>(pid("ctrlbase"), "Nota base de control", 0, 90, 0, noteAttr));
     l.add(std::make_unique<AudioParameterInt>(pid("keylow"), "Nota minima de transposicion", 0, 127, 48, noteAttr));
@@ -87,7 +87,8 @@ APVTS::ParameterLayout LareiraProcessor::createLayout()
     l.add(std::make_unique<AudioParameterInt>(pid("fbbase"), "Nota/CC base de la salida", 0, 124, 53));
     l.add(std::make_unique<AudioParameterBool>(pid("mixloops"), "Loops en la mezcla principal", true));
     l.add(std::make_unique<AudioParameterChoice>(pid("deltime"), "Tiempo del delay",
-          StringArray { "1/16", "1/8", "1/8 puntillo", "1/4", "1/4 puntillo", "1/2" }, 2));
+          StringArray { "1/32", "1/16 tresillo", "1/16", "1/8 tresillo", "1/8", "1/8 puntillo", "1/4 tresillo", "1/4", "1/4 puntillo",
+                        "1/2", "1 compas", "Libre (ms)" }, 5));
     l.add(std::make_unique<AudioParameterFloat>(pid("delfb"), "Realimentacion del delay", NormalisableRange<float>(0.0f, 0.95f), 0.45f, pct));
     l.add(std::make_unique<AudioParameterFloat>(pid("revsize"), "Tamano de la reverb", NormalisableRange<float>(0.0f, 1.0f), 0.7f, pct));
     l.add(std::make_unique<AudioParameterFloat>(pid("xfade"), "Crossfader de escenas", NormalisableRange<float>(0.0f, 1.0f), 0.0f, pct));
@@ -97,6 +98,38 @@ APVTS::ParameterLayout LareiraProcessor::createLayout()
     l.add(std::make_unique<AudioParameterChoice>(pid("clockmaster"), "Maestro del reloj", StringArray { "Tempo del host", "Loop 1", "Loop 2", "Loop 3", "Loop 4" }, 1));
     l.add(std::make_unique<AudioParameterInt>(pid("clockbeats"), "Tiempos por loop del reloj", 0, 64, 0,
           AudioParameterIntAttributes().withStringFromValueFunction([](int v, int) { return v == 0 ? String("Auto") : String(v); })));
+    // v0.8: Rubber Band
+    l.add(std::make_unique<AudioParameterChoice>(pid("rbengine"), "Motor de pitch", StringArray { "R3 (Finer, alta calidad)", "R2 (Faster, ligero)" }, 0));
+    l.add(std::make_unique<AudioParameterChoice>(pid("rbpitch"), "Metodo de pitch", StringArray { "Alta consistencia", "Alta calidad", "Alta velocidad" }, 0));
+    l.add(std::make_unique<AudioParameterChoice>(pid("rbtrans"), "Transitorios (R2)", StringArray { "Nitidos", "Mixtos", "Suaves" }, 0));
+    l.add(std::make_unique<AudioParameterChoice>(pid("rbdetect"), "Detector (R2)", StringArray { "Compuesto", "Percusivo", "Suave" }, 0));
+    l.add(std::make_unique<AudioParameterChoice>(pid("rbphase"), "Fase (R2)", StringArray { "Laminar", "Independiente" }, 0));
+    l.add(std::make_unique<AudioParameterBool>(pid("rbsmooth"), "Suavizado (R2)", false));
+    l.add(std::make_unique<AudioParameterChoice>(pid("rbchan"), "Canales", StringArray { "Juntos (estereo coherente)", "Separados" }, 0));
+    l.add(std::make_unique<AudioParameterFloat>(pid("rbformant"), "Desplazar formantes", NormalisableRange<float>(-12.0f, 12.0f, 0.1f), 0.0f,
+          AudioParameterFloatAttributes().withLabel("st")));
+    // v0.8: delay y reverb del mezclador
+    l.add(std::make_unique<AudioParameterFloat>(pid("delms"), "Delay libre", NormalisableRange<float>(10.0f, 2000.0f, 1.0f, 0.45f), 375.0f,
+          AudioParameterFloatAttributes().withLabel("ms")));
+    l.add(std::make_unique<AudioParameterChoice>(pid("delmode"), "Modo del delay", StringArray { "Ping-pong", "Estereo", "Mono" }, 0));
+    l.add(std::make_unique<AudioParameterFloat>(pid("deltone"), "Tono del delay", NormalisableRange<float>(0.0f, 1.0f), 0.65f, pct));
+    l.add(std::make_unique<AudioParameterFloat>(pid("dellow"), "Corte de graves del delay", NormalisableRange<float>(20.0f, 1000.0f, 1.0f, 0.4f), 80.0f,
+          AudioParameterFloatAttributes().withLabel("Hz")));
+    l.add(std::make_unique<AudioParameterFloat>(pid("delmod"), "Modulacion del delay", NormalisableRange<float>(0.0f, 1.0f), 0.0f, pct));
+    l.add(std::make_unique<AudioParameterFloat>(pid("dellevel"), "Retorno del delay", NormalisableRange<float>(-40.0f, 6.0f, 0.1f), 0.0f,
+          AudioParameterFloatAttributes().withLabel("dB")));
+    l.add(std::make_unique<AudioParameterFloat>(pid("del2rev"), "Delay a la reverb", NormalisableRange<float>(0.0f, 1.0f), 0.0f, pct));
+    l.add(std::make_unique<AudioParameterFloat>(pid("revdamp"), "Amortiguacion de la reverb", NormalisableRange<float>(0.0f, 1.0f), 0.4f, pct));
+    l.add(std::make_unique<AudioParameterFloat>(pid("revwidth"), "Anchura de la reverb", NormalisableRange<float>(0.0f, 1.0f), 1.0f, pct));
+    l.add(std::make_unique<AudioParameterFloat>(pid("revpre"), "Predelay de la reverb", NormalisableRange<float>(0.0f, 250.0f, 1.0f), 0.0f,
+          AudioParameterFloatAttributes().withLabel("ms")));
+    l.add(std::make_unique<AudioParameterFloat>(pid("revlow"), "Corte de graves de la reverb", NormalisableRange<float>(20.0f, 1000.0f, 1.0f, 0.4f), 120.0f,
+          AudioParameterFloatAttributes().withLabel("Hz")));
+    l.add(std::make_unique<AudioParameterFloat>(pid("revhigh"), "Corte de agudos de la reverb", NormalisableRange<float>(1000.0f, 20000.0f, 1.0f, 0.4f), 12000.0f,
+          AudioParameterFloatAttributes().withLabel("Hz")));
+    l.add(std::make_unique<AudioParameterFloat>(pid("revlevel"), "Retorno de la reverb", NormalisableRange<float>(-40.0f, 6.0f, 0.1f), 0.0f,
+          AudioParameterFloatAttributes().withLabel("dB")));
+    l.add(std::make_unique<AudioParameterBool>(pid("revfreeze"), "Congelar la reverb", false));
 
     for (int i = 1; i <= kNumLoops; ++i) {
         auto s = String(i);
@@ -161,19 +194,43 @@ APVTS::ParameterLayout LareiraProcessor::createLayout()
               StringArray { "Off", "1 compas", "2 compases", "4 compases", "8 compases", "16 compases" }, 0));
         l.add(std::make_unique<AudioParameterFloat>(pid("autoprob" + s), "Efectos auto: probabilidad " + s, NormalisableRange<float>(0.0f, 1.0f), 0.0f, pct));
         l.add(std::make_unique<AudioParameterChoice>(pid("autogrid" + s), "Efectos auto: rejilla " + s, StringArray { "1/16", "1/8", "1/4" }, 0));
-        static const char* afxNames[] = { "Silencio", "LP", "HP", "Repetir x4", "Reverso", "Lo-fi", "Octava abajo", "Stall", "Repetir x3", "Doble" };
-        for (int k = 0; k < 10; ++k)
-            l.add(std::make_unique<AudioParameterBool>(pid("afx" + String(k + 1) + "_" + s), String("Auto ") + afxNames[k] + " " + s, k != 0));
+        for (int k = 0; k < kNumStepFx; ++k)
+            l.add(std::make_unique<AudioParameterBool>(pid("afx" + String(k + 1) + "_" + s), String("Auto ") + stepFxName(k + 1) + " " + s, k != 0 && k < 10));
         static const char* hk[] = { "A", "B", "C" };
         for (int h = 0; h < 3; ++h) {
             const String H = "h" + String(h + 1);
             l.add(std::make_unique<AudioParameterFloat>(pid(H + "lvl" + s), String("Cabezal ") + hk[h] + " nivel " + s, NormalisableRange<float>(0.0f, 1.0f), 0.0f, pct));
+            StringArray rates; for (int r = 0; r < kNumHeadRates; ++r) rates.add(headRateName(r));
             l.add(std::make_unique<AudioParameterChoice>(pid(H + "rate" + s), String("Cabezal ") + hk[h] + " velocidad " + s,
-                  StringArray { "x1", "x1/2", "x2", "-x1", "-x1/2", "x3/2" }, h == 0 ? 0 : (h == 1 ? 1 : 3)));
+                  rates, h == 0 ? 0 : (h == 1 ? 1 : 20)));
             l.add(std::make_unique<AudioParameterFloat>(pid(H + "off" + s), String("Cabezal ") + hk[h] + " desfase " + s, NormalisableRange<float>(0.0f, 1.0f), 0.25f * (h + 1), pct));
             l.add(std::make_unique<AudioParameterFloat>(pid(H + "pan" + s), String("Cabezal ") + hk[h] + " pan " + s, NormalisableRange<float>(-1.0f, 1.0f, 0.01f), h == 0 ? -0.6f : (h == 1 ? 0.6f : 0.0f)));
         }
         l.add(std::make_unique<AudioParameterBool>(pid("cuerec" + s), "REC CUE " + s, false));
+        // v0.8
+        l.add(std::make_unique<AudioParameterFloat>(pid("hdry" + s), "Loop original " + s, NormalisableRange<float>(0.0f, 1.0f), 1.0f, pct));
+        l.add(std::make_unique<AudioParameterFloat>(pid("drive" + s), "Drive " + s, NormalisableRange<float>(0.0f, 1.0f), 0.0f, pct));
+        l.add(std::make_unique<AudioParameterFloat>(pid("filtres" + s), "Resonancia del filtro " + s, NormalisableRange<float>(0.0f, 1.0f), 0.0f, pct));
+        l.add(std::make_unique<AudioParameterFloat>(pid("chorus" + s), "Chorus " + s, NormalisableRange<float>(0.0f, 1.0f), 0.0f, pct));
+        l.add(std::make_unique<AudioParameterFloat>(pid("flanger" + s), "Flanger " + s, NormalisableRange<float>(0.0f, 1.0f), 0.0f, pct));
+        l.add(std::make_unique<AudioParameterFloat>(pid("ring" + s), "Ring mod " + s, NormalisableRange<float>(0.0f, 1.0f), 0.0f, pct));
+        l.add(std::make_unique<AudioParameterFloat>(pid("ringfreq" + s), "Frecuencia ring mod " + s, NormalisableRange<float>(20.0f, 2000.0f, 0.1f, 0.3f), 220.0f,
+              AudioParameterFloatAttributes().withLabel("Hz")));
+        l.add(std::make_unique<AudioParameterFloat>(pid("comp" + s), "Compresor " + s, NormalisableRange<float>(0.0f, 1.0f), 0.0f, pct));
+        l.add(std::make_unique<AudioParameterFloat>(pid("width" + s), "Ancho estereo " + s, NormalisableRange<float>(0.0f, 2.0f), 1.0f, pct));
+        l.add(std::make_unique<AudioParameterBool>(pid("tapeon" + s), "Cinta " + s, false));
+        l.add(std::make_unique<AudioParameterFloat>(pid("wow" + s), "Wow " + s, NormalisableRange<float>(0.0f, 1.0f), 0.3f, pct));
+        l.add(std::make_unique<AudioParameterFloat>(pid("wowrate" + s), "Velocidad del wow " + s, NormalisableRange<float>(0.1f, 4.0f, 0.01f, 0.5f), 0.6f,
+              AudioParameterFloatAttributes().withLabel("Hz")));
+        l.add(std::make_unique<AudioParameterFloat>(pid("flutter" + s), "Flutter " + s, NormalisableRange<float>(0.0f, 1.0f), 0.25f, pct));
+        l.add(std::make_unique<AudioParameterFloat>(pid("flutrate" + s), "Velocidad del flutter " + s, NormalisableRange<float>(2.0f, 20.0f, 0.1f, 0.6f), 8.0f,
+              AudioParameterFloatAttributes().withLabel("Hz")));
+        l.add(std::make_unique<AudioParameterFloat>(pid("tsat" + s), "Saturacion de cinta " + s, NormalisableRange<float>(0.0f, 1.0f), 0.35f, pct));
+        l.add(std::make_unique<AudioParameterFloat>(pid("thiss" + s), "Siseo " + s, NormalisableRange<float>(0.0f, 1.0f), 0.15f, pct));
+        l.add(std::make_unique<AudioParameterFloat>(pid("tage" + s), "Edad de la cinta " + s, NormalisableRange<float>(0.0f, 1.0f), 0.2f, pct));
+        l.add(std::make_unique<AudioParameterFloat>(pid("tdrop" + s), "Huecos " + s, NormalisableRange<float>(0.0f, 1.0f), 0.0f, pct));
+        l.add(std::make_unique<AudioParameterFloat>(pid("tdisint" + s), "Desintegracion " + s, NormalisableRange<float>(0.0f, 1.0f), 0.0f, pct));
+        l.add(std::make_unique<AudioParameterFloat>(pid("tdisvel" + s), "Velocidad de desintegracion " + s, NormalisableRange<float>(0.0f, 1.0f), 0.5f, pct));
     }
     return l;
 }
@@ -205,6 +262,11 @@ LareiraProcessor::LareiraProcessor()
     g.nslices = P("nslices"); g.midifb = P("midifb"); g.fbbase = P("fbbase"); g.mixloops = P("mixloops");
     g.deltime = P("deltime"); g.delfb = P("delfb"); g.revsize = P("revsize"); g.xfade = P("xfade"); g.patquant = P("patquant");
     g.clockout = P("clockout"); g.clockmaster = P("clockmaster"); g.clockbeats = P("clockbeats");
+    g.rbengine = P("rbengine"); g.rbpitch = P("rbpitch"); g.rbtrans = P("rbtrans"); g.rbdetect = P("rbdetect");
+    g.rbphase = P("rbphase"); g.rbsmooth = P("rbsmooth"); g.rbchan = P("rbchan"); g.rbformant = P("rbformant");
+    g.delms = P("delms"); g.delmode = P("delmode"); g.deltone = P("deltone"); g.dellow = P("dellow"); g.delmod = P("delmod");
+    g.dellevel = P("dellevel"); g.del2rev = P("del2rev"); g.revdamp = P("revdamp"); g.revwidth = P("revwidth");
+    g.revpre = P("revpre"); g.revlow = P("revlow"); g.revhigh = P("revhigh"); g.revlevel = P("revlevel"); g.revfreeze = P("revfreeze");
     for (int i = 0; i < kNumLoops; ++i) {
         auto s = juce::String(i + 1);
         auto Q = [this, &s](const char* id) { return apvts.getRawParameterValue(juce::String(id) + s); };
@@ -221,7 +283,11 @@ LareiraProcessor::LareiraProcessor()
         L.revsend = Q("revsend"); L.freeze = Q("freeze"); L.stepon = Q("stepon");
         L.wpos = Q("wpos"); L.wlen = Q("wlen"); L.phase = Q("phase"); L.skew = Q("skew"); L.ovrlaps = Q("ovrlaps");
         L.resetbars = Q("resetbars"); L.autoprob = Q("autoprob"); L.autogrid = Q("autogrid"); L.cuerec = Q("cuerec");
-        for (int k = 0; k < 10; ++k) L.afx[k] = apvts.getRawParameterValue("afx" + juce::String(k + 1) + "_" + s);
+        for (int k = 0; k < kNumStepFx; ++k) L.afx[k] = apvts.getRawParameterValue("afx" + juce::String(k + 1) + "_" + s);
+        L.hdry = Q("hdry"); L.drive = Q("drive"); L.filtres = Q("filtres"); L.chorus = Q("chorus"); L.flanger = Q("flanger");
+        L.ring = Q("ring"); L.ringfreq = Q("ringfreq"); L.comp = Q("comp"); L.width = Q("width");
+        L.tapeon = Q("tapeon"); L.wow = Q("wow"); L.wowrate = Q("wowrate"); L.flutter = Q("flutter"); L.flutrate = Q("flutrate");
+        L.tsat = Q("tsat"); L.thiss = Q("thiss"); L.tage = Q("tage"); L.tdrop = Q("tdrop"); L.tdisint = Q("tdisint"); L.tdisvel = Q("tdisvel");
         for (int h = 0; h < 3; ++h) {
             const juce::String H = "h" + juce::String(h + 1);
             L.hlvl[h] = apvts.getRawParameterValue(H + "lvl" + s); L.hrate[h] = apvts.getRawParameterValue(H + "rate" + s);
@@ -239,8 +305,15 @@ LareiraProcessor::LareiraProcessor()
         for (auto& m : mems) m.vals.assign((size_t) ps.size(), 0.0f);
         for (int k = 0; k < ps.size(); ++k)
             if (auto* w = dynamic_cast<juce::AudioProcessorParameterWithID*>(ps[k]))
-                for (auto* id : { "memory", "nparts", "cachemem", "quality", "saveaudio", "defmap", "midifb", "fbbase", "ctrlbase", "midimode", "keylow" })
+            {
+                for (auto* id : { "memory", "nparts", "cachemem", "quality", "saveaudio", "defmap", "midifb", "fbbase", "ctrlbase", "midimode", "keylow",
+                                  "rbengine", "rbpitch", "rbtrans", "rbdetect", "rbphase", "rbsmooth", "rbchan", "clockout", "clockmaster" })
                     if (w->paramID == id) memSkip[(size_t) k] = 1;
+                // parametros de cada looper (para el reset por looper)
+                const auto id = w->paramID;
+                const auto last = id.getLastCharacter();
+                if (last >= '1' && last <= '4' && !id.startsWith("kbd")) perLoopParams[(size_t) (last - '1')].push_back(k);
+            }
     }
     // parametros que graban los gestos: los de cada looper y algunos globales
     {
@@ -252,16 +325,19 @@ LareiraProcessor::LareiraProcessor()
             const auto id = w->paramID;
             const bool perLoop = id.getLastCharacter() >= '1' && id.getLastCharacter() <= '4'
                                  && !id.startsWith("kbd") && !id.startsWith("input") && !id.startsWith("cuerec");
-            if (perLoop || id == "xfade" || id == "delfb" || id == "revsize" || id == "monitor" || id == "deltime") recordable[(size_t) k] = 1;
+            if (perLoop || id == "xfade" || id == "delfb" || id == "revsize" || id == "monitor" || id == "deltime"
+                || id == "dellevel" || id == "revlevel" || id == "deltone" || id == "delmod" || id == "revfreeze" || id == "del2rev"
+                || id == "revdamp" || id == "delms") recordable[(size_t) k] = 1;
             ps[k]->addListener(this);
         }
     }
     // parametros que forman las escenas A/B del crossfader
     for (int i = 1; i <= kNumLoops; ++i)
         for (auto* b : { "level", "pan", "fb", "filt", "wear", "lofi", "isolo", "isomid", "isohi", "tremdepth", "slicedepth",
-                         "delsend", "revsend", "fine" })
+                         "delsend", "revsend", "fine", "hdry", "drive", "chorus", "flanger", "ring", "comp", "width",
+                         "wow", "flutter", "tsat", "tage", "h1lvl", "h2lvl", "h3lvl" })
             if (auto* prm = apvts.getParameter(juce::String(b) + juce::String(i))) sceneParams.push_back(prm);
-    for (auto* b : { "delfb", "revsize" }) if (auto* prm = apvts.getParameter(b)) sceneParams.push_back(prm);
+    for (auto* b : { "delfb", "revsize", "dellevel", "revlevel", "deltone", "delmod", "revdamp" }) if (auto* prm = apvts.getParameter(b)) sceneParams.push_back(prm);
     sceneA.assign(sceneParams.size(), 0.0f); sceneB.assign(sceneParams.size(), 0.0f);
     for (int i = 0; i < kNumLoops; ++i) { recLeft[(size_t) i] = -1; fbLast[(size_t) i] = -1; for (auto& st : steps[(size_t) i]) st = 0; }
     for (int i = 0; i < kNumLoops; ++i) {
@@ -334,15 +410,18 @@ void LareiraProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
         for (auto& f : fx) f.prepare(sampleRate, maxBlock, sampleRate > 50000.0 ? 22 : 21);
     }
     sr = sampleRate;
-    const int q = (int) g.quality->load();
+    const auto rc = rbCfg();
     for (auto& v : voices) {
-        v.setFormants(g.formant->load() > 0.5f);
-        v.prepare(sampleRate, maxBlock, (PitchVoice::Quality) q);
+        v.prepare(sampleRate, maxBlock, rc);
         v.setHostBlock(samplesPerBlock);
     }
-    lastQuality = q;
+    lastRb = rc; rbPrepared = true;
+    for (auto& b : banks) b.setConfig(rc);
     for (auto& tv : tapes) for (auto& t : tv) t.prepare(maxBlock);
-    for (auto& s : stretch) { s.prepare(sampleRate, maxBlock, q, g.formant->load() > 0.5f); s.setHostBlock(samplesPerBlock); }
+    for (auto& s : stretch) { s.prepare(sampleRate, maxBlock, rc); s.setHostBlock(samplesPerBlock); }
+    preL.assign((size_t) (0.3 * sampleRate) + 16, 0.0f); preR.assign(preL.size(), 0.0f); prePos = 0;
+    for (int c = 0; c < 2; ++c) { dTone[c] = dLow[c] = rLow[c] = rHigh[c] = 0.0f; }
+    dCur = -1.0;
     vbuf.setSize(2, maxBlock, false, true, false);
     inBufs.setSize(2 * kNumLoops, maxBlock, false, true, false);
     sendDel.setSize(2, maxBlock, false, true, false);
@@ -385,14 +464,30 @@ void LareiraProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 
 void LareiraProcessor::releaseResources() {}
 
+lareira::RbConfig LareiraProcessor::rbCfg() const
+{
+    lareira::RbConfig c;
+    c.engine = (int) g.rbengine->load(); c.window = (int) g.quality->load();
+    c.transients = (int) g.rbtrans->load(); c.detector = (int) g.rbdetect->load();
+    c.phase = (int) g.rbphase->load(); c.smoothing = g.rbsmooth->load() > 0.5f ? 1 : 0;
+    c.pitch = (int) g.rbpitch->load(); c.channels = (int) g.rbchan->load();
+    c.formants = g.formant->load() > 0.5f; c.formantSemis = g.rbformant->load();
+    return c;
+}
+
 void LareiraProcessor::applyQualityIfChanged()
 {
-    const int q = (int) g.quality->load();
-    if (q == lastQuality || !prepared) return;
+    if (!prepared) return;
+    auto rc = rbCfg();
+    // los formantes cambian en vivo; el resto de opciones obliga a rehacer los stretchers
+    auto a = rc, b = lastRb;
+    a.formants = b.formants = false; a.formantSemis = b.formantSemis = 0.0f;
+    for (auto& bk : banks) bk.setConfig(rc);
+    if (a == b) { lastRb = rc; return; }
     suspendProcessing(true);
-    for (auto& v : voices) v.prepare(sr, maxBlock, (PitchVoice::Quality) q);
-    for (auto& s : stretch) s.prepare(sr, maxBlock, q, g.formant->load() > 0.5f);
-    lastQuality = q;
+    for (auto& v : voices) v.prepare(sr, maxBlock, rc);
+    for (auto& s : stretch) s.prepare(sr, maxBlock, rc);
+    lastRb = rc;
     suspendProcessing(false);
 }
 
@@ -759,6 +854,20 @@ void LareiraProcessor::doAction(int i, int a, bool on)
         for (auto& st : steps[(size_t) i]) st = rng7.nextInt(3) == 0 ? 1 + rng7.nextInt((int) StStepCount - 1) : 0;
         return;
     }
+    if (a == AcResetParams) {
+        // todos los parametros del looper a su valor por defecto (el audio no se toca)
+        auto ps = getParameters();
+        for (int idx : perLoopParams[(size_t) i])
+            if (idx < ps.size()) {
+                const float d = ps[idx]->getDefaultValue();
+                if (std::abs(ps[idx]->getValue() - d) > 1e-6f) ps[idx]->setValueNotifyingHost(d);
+            }
+        for (int k = 0; k < 16; ++k) {
+            steps[(size_t) i][(size_t) k] = 0;
+            stepSlice[(size_t) i][(size_t) k] = -1; stepPan[(size_t) i][(size_t) k] = -999; stepLvl[(size_t) i][(size_t) k] = -1;
+        }
+        return;
+    }
     if (a == AcResync) { if (act(i).hasLoop()) jumpTo(i, vp[(size_t) i].slipApplied); return; }
     if (a == AcTrimApply) {
         const float ta = trimA[(size_t) i].load(), tb = trimB[(size_t) i].load();
@@ -825,7 +934,8 @@ void LareiraProcessor::doAction(int i, int a, bool on)
 
 void LareiraProcessor::doGlobal(int a, bool on)
 {
-    const bool meta = (a >= AgPat1 && a <= AgPatLast) || a == AgRecallShift || a == AgRecallClear || a == AgPatStopAll || a == AgMemClear;
+    const bool meta = (a >= AgPat1 && a <= AgPatLast) || a == AgRecallShift || a == AgRecallClear || a == AgPatStopAll || a == AgMemClear
+                   || (a >= AgPatClr1 && a <= AgMemClrLast);
     if (!meta && !applyingPattern && captureDepth == 0 && patAny.load()) capture(on ? 1 : 2, a, 0.0f);
     ++captureDepth;
     doGlobalImpl(a, on);
@@ -836,18 +946,38 @@ void LareiraProcessor::doGlobalImpl(int a, bool on)
 {
     if (a >= AgPat1 && a <= AgPatLast) { patPress(a - AgPat1, on); return; }
     if (a == AgRecallShift) { recallShift = on; return; }
-    if (!on) return;
+    // recalls y memorias: pulsacion corta = recuperar (o guardar si esta vacio); larga = guardar
     if (a >= AgMem1 && a <= AgMemLast) {
         const int k = a - AgMem1;
-        if (recallShift.load() || !mems[(size_t) k].full) memStore(k); else memApply(k);
+        auto& P = memPress[(size_t) k];
+        if (on) { P.downAt = sampleClock; P.saved = false; return; }
+        if (!P.saved) {
+            if (recallShift.load() || !mems[(size_t) k].full) { memStore(k); ++slotFlash[(size_t) (kNumRecalls + k)]; }
+            else memApply(k);
+        }
+        P.downAt = -1; P.saved = false; memHold[(size_t) k] = 0.0f;
         return;
     }
-    if (a == AgMemClear) { for (int k = 0; k < kNumMemories; ++k) { mems[(size_t) k].full = false; memFull[(size_t) k] = false; } return; }
     if (a >= AgRecall1 && a <= AgRecallLast) {
         const int k = a - AgRecall1;
-        if (recallShift.load() || !recalls[(size_t) k].full) recallStore(k); else recallApply(k);
+        auto& P = recPress[(size_t) k];
+        if (on) { P.downAt = sampleClock; P.saved = false; return; }
+        if (!P.saved) {
+            if (recallShift.load() || !recalls[(size_t) k].full) { recallStore(k); ++slotFlash[(size_t) k]; }
+            else recallApply(k);
+        }
+        P.downAt = -1; P.saved = false; recallHold[(size_t) k] = 0.0f;
         return;
     }
+    if (!on) return;
+    if (a >= AgPatClr1 && a <= AgPatClrLast) {
+        auto& P = pats[(size_t) (a - AgPatClr1)];
+        P.state = 0; P.n = 0; P.next = 0; P.overdub = false; P.len = 0; P.pos = 0;
+        return;
+    }
+    if (a >= AgRecClr1 && a <= AgRecClrLast) { const int k = a - AgRecClr1; recalls[(size_t) k].full = false; recallFull[(size_t) k] = false; return; }
+    if (a >= AgMemClr1 && a <= AgMemClrLast) { const int k = a - AgMemClr1; mems[(size_t) k].full = false; memFull[(size_t) k] = false; return; }
+    if (a == AgMemClear) { for (int k = 0; k < kNumMemories; ++k) { mems[(size_t) k].full = false; memFull[(size_t) k] = false; } return; }
     switch (a) {
         case AgRecallClear: for (int k = 0; k < kNumRecalls; ++k) { recalls[(size_t) k].full = false; recallFull[(size_t) k] = false; } break;
         case AgPatStopAll: for (auto& P : pats) { if (P.state == 3) { P.state = 4; P.overdub = false; } else if (P.state == 1 || P.state == 2) P.state = 0; } break;
@@ -1435,7 +1565,9 @@ void LareiraProcessor::processChunk(juce::AudioBuffer<float>& buffer, juce::Midi
     const int range = (int) g.range->load();
     renderer.setParams(range, (kCacheMB[juce::jlimit(0, 3, (int) g.cachemem->load())] << 20) / kNumLoops);
     const bool formant = g.formant->load() > 0.5f;
-    for (int i = 0; i < kNumLoops; ++i) { voices[(size_t) i].setFormants(formant); banks[(size_t) i].formants = formant; }
+    const float fShift = g.rbformant->load();
+    const uint64_t rbHash = rbCfg().hash();
+    for (int i = 0; i < kNumLoops; ++i) { voices[(size_t) i].setFormants(formant, fShift); banks[(size_t) i].formants = formant; }
 
     // colas desde la GUI
     {
@@ -1801,7 +1933,7 @@ void LareiraProcessor::processChunk(juce::AudioBuffer<float>& buffer, juce::Midi
                 const double f = v.virt ? (double) status[(size_t) i].factor.load() : v.fOut;
                 const int dv = v.dir;
                 const float stg = renderMuted ? 1.0f : ((V[i].state == StMuted || V[i].state == StPaused) ? 0.0f : 1.0f);
-                stretch[(size_t) i].setFormants(formant);
+                stretch[(size_t) i].setFormants(formant, fShift);
                 stretch[(size_t) i].process(*v.unit, v.len, dv, v.q, f, (float) list[0] + k.bend + fine, stg,
                                             vbuf.getWritePointer(0), vbuf.getWritePointer(1), n);
                 if (V[i].state != StPaused) {
@@ -1871,7 +2003,14 @@ void LareiraProcessor::processChunk(juce::AudioBuffer<float>& buffer, juce::Midi
             fp.slices = sliceArr; fp.spans = panArr; fp.slvls = lvlArr;
             fp.autoProb = Lp.autoprob->load(); fp.autoGrid = (int) Lp.autogrid->load();
             fp.autoMask = 0;
-            for (int k2 = 0; k2 < 10; ++k2) if (Lp.afx[k2]->load() > 0.5f) fp.autoMask |= 1 << k2;
+            for (int k2 = 0; k2 < kNumStepFx; ++k2) if (Lp.afx[k2]->load() > 0.5f) fp.autoMask |= 1 << k2;
+            fp.dry = Lp.hdry->load();
+            fp.drive = Lp.drive->load(); fp.filtRes = Lp.filtres->load(); fp.chorus = Lp.chorus->load(); fp.flanger = Lp.flanger->load();
+            fp.ring = Lp.ring->load(); fp.ringFreq = Lp.ringfreq->load(); fp.comp = Lp.comp->load(); fp.width = Lp.width->load();
+            fp.tape.on = Lp.tapeon->load() > 0.5f;
+            fp.tape.wow = Lp.wow->load(); fp.tape.wowRate = Lp.wowrate->load(); fp.tape.flutter = Lp.flutter->load(); fp.tape.flutRate = Lp.flutrate->load();
+            fp.tape.sat = Lp.tsat->load(); fp.tape.hiss = Lp.thiss->load(); fp.tape.age = Lp.tage->load(); fp.tape.drop = Lp.tdrop->load();
+            fp.tape.disint = Lp.tdisint->load(); fp.tape.disSpeed = Lp.tdisvel->load();
             fp.winPos = Lp.wpos->load(); fp.winLen = Lp.wlen->load();
             fp.phase = Lp.phase->load(); fp.skew = Lp.skew->load();
             for (int h = 0; h < 3; ++h) {
@@ -1892,6 +2031,7 @@ void LareiraProcessor::processChunk(juce::AudioBuffer<float>& buffer, juce::Midi
                 if (sliceLeft[(size_t) i] <= 0) { sliceLeft[(size_t) i] = 0; startStop(i, false, true); }
             }
             status[(size_t) i].frozen = fx[(size_t) i].frozen();
+            disint[(size_t) i] = fx[(size_t) i].disintegration();
             status[(size_t) i].cueOn = cu.active;
             if (fp.cueRec && cu.active)
                 for (int k2 = 0; k2 < 16; ++k2) if (fx[(size_t) i].cueWrites[k2] >= 0) stepSlice[(size_t) i][(size_t) k2] = fx[(size_t) i].cueWrites[k2];
@@ -1940,6 +2080,7 @@ void LareiraProcessor::processChunk(juce::AudioBuffer<float>& buffer, juce::Midi
     feedPrev.clear();
     for (int c = 0; c < 2 * kNumLoops; ++c) feedPrev.copyFrom(c, 0, loopOut, c, 0, total);
     patStatusUpdate();
+    slotTick();
     while (midiIt != midi.end()) { handleMidi((*midiIt).getMessage(), (*midiIt).samplePosition); ++midiIt; }
     inputPeak = inPk;
 
@@ -2020,7 +2161,7 @@ void LareiraProcessor::processChunk(juce::AudioBuffer<float>& buffer, juce::Midi
         else samplesSinceEdit[(size_t) i] += total;
         const uint64_t key = V.valid ? (((uint64_t) V.chunkId * 0x9E3779B97F4A7C15ull) ^ ((uint64_t) V.length << 20)
                                         ^ (uint64_t) editVersion[(size_t) i] ^ ((uint64_t) V.start << 7)
-                                        ^ (g.formant->load() > 0.5f ? 0x5555000000000000ull : 0ull)) | 1ull : 0ull;
+                                        ^ (rbHash * 0xC2B2AE3D27D4EB4Full)) | 1ull : 0ull;
         const bool stable = V.valid && !editing && samplesSinceEdit[(size_t) i] > (long long) (0.2 * sr);
         banks[(size_t) i].publish(key, V.valid ? (long) V.length : 0, stable);
         banks[(size_t) i].tick();
@@ -2074,31 +2215,80 @@ void LareiraProcessor::processChunk(juce::AudioBuffer<float>& buffer, juce::Midi
         }
     }
 
-    // envios: delay sincronizado (ping-pong) y reverb, a la mezcla principal
+    // envios: delay sincronizado y reverb, a la mezcla principal
     {
-        static const double kBeats[] = { 0.25, 0.5, 0.75, 1.0, 1.5, 2.0 };
-        const double beats = kBeats[juce::jlimit(0, 5, (int) g.deltime->load())];
-        const long D = juce::jlimit(16L, (long) dlL.size() - 2, (long) std::llround(beats * 60.0 / bpm * sr));
-        const float fb = g.delfb->load();
+        static const double kBeats[] = { 0.125, 1.0 / 6.0, 0.25, 1.0 / 3.0, 0.5, 0.75, 2.0 / 3.0, 1.0, 1.5, 2.0, 0.0, 0.0 };
+        const int dt = juce::jlimit(0, 11, (int) g.deltime->load());
         const long N = (long) dlL.size();
-        if (sendDel.getMagnitude(0, total) > 0.0f || sendDel.getMagnitude(1, total) > 0.0f || fb > 0.0f) {
+        double Dt = dt == 11 ? (double) g.delms->load() * 0.001 * sr
+                             : (dt == 10 ? (double) curNum : kBeats[dt]) * 60.0 / bpm * sr;
+        Dt = juce::jlimit(16.0, (double) N - 4.0 - 0.01 * sr, Dt);
+        if (dCur < 0.0) dCur = Dt;
+        const float fb = g.delfb->load();
+        const int mode = (int) g.delmode->load();
+        const float toneFc = 1500.0f * std::pow(12.0f, g.deltone->load());
+        const float cT = std::exp(-2.0f * juce::MathConstants<float>::pi * toneFc / (float) sr);
+        const float cL = 1.0f - std::exp(-2.0f * juce::MathConstants<float>::pi * g.dellow->load() / (float) sr);
+        const double modD = (double) g.delmod->load() * 0.004 * sr;
+        const float dlv = g.dellevel->load(), ret = dlv <= -39.9f ? 0.0f : juce::Decibels::decibelsToGain(dlv);
+        const float d2r = g.del2rev->load();
+        const bool inDel = sendDel.getMagnitude(0, total) > 0.0f || sendDel.getMagnitude(1, total) > 0.0f;
+        if (inDel) delTail = (long) N;               // seguir leyendo la linea hasta que se vacie
+        if (inDel || fb > 0.0f || delTail > 0) {
+            delTail -= total;
             const float* il = sendDel.getReadPointer(0); const float* ir = sendDel.getReadPointer(1);
+            auto rd = [N](const std::vector<float>& b, double pos) {
+                while (pos < 0.0) pos += (double) N;
+                const long i0 = (long) pos; const float fr = (float) (pos - (double) i0);
+                const float a = b[(size_t) (i0 % N)], c = b[(size_t) ((i0 + 1) % N)];
+                return a + (c - a) * fr;
+            };
             for (int j = 0; j < total; ++j) {
-                const long rp = (dlPos - D + N) % N;
-                const float ol = dlL[(size_t) rp], orr = dlR[(size_t) rp];
-                dlL[(size_t) dlPos] = 0.5f * (il[j] + ir[j]) + fb * orr;
-                dlR[(size_t) dlPos] = fb * ol;
-                mainOut.addSample(0, j, ol);
-                mainOut.addSample(1, j, orr);
+                dCur += (Dt - dCur) * 0.0004;
+                dModPh += 2.0 * juce::MathConstants<double>::pi * 0.45 / sr;
+                if (dModPh > 2.0 * juce::MathConstants<double>::pi) dModPh -= 2.0 * juce::MathConstants<double>::pi;
+                const double d = dCur + modD * (1.0 + std::sin(dModPh));
+                const float ol = rd(dlL, (double) dlPos - d), orr = rd(dlR, (double) dlPos - d);
+                float wl, wr;
+                if (mode == 0) { wl = 0.5f * (il[j] + ir[j]) + fb * orr; wr = fb * ol; }
+                else if (mode == 1) { wl = il[j] + fb * ol; wr = ir[j] + fb * orr; }
+                else { wl = wr = 0.5f * (il[j] + ir[j]) + fb * 0.5f * (ol + orr); }
+                // tono (LP) y corte de graves (HP) en lo que entra a la linea: cada repeticion se oscurece
+                dTone[0] = wl + cT * (dTone[0] - wl); dTone[1] = wr + cT * (dTone[1] - wr);
+                dLow[0] += cL * (dTone[0] - dLow[0]); dLow[1] += cL * (dTone[1] - dLow[1]);
+                dlL[(size_t) dlPos] = juce::jlimit(-4.0f, 4.0f, dTone[0] - dLow[0]);
+                dlR[(size_t) dlPos] = juce::jlimit(-4.0f, 4.0f, dTone[1] - dLow[1]);
+                mainOut.addSample(0, j, ol * ret);
+                mainOut.addSample(1, j, orr * ret);
+                if (d2r > 0.0f) { sendRev.addSample(0, j, ol * ret * d2r); sendRev.addSample(1, j, orr * ret * d2r); }
                 dlPos = (dlPos + 1) % N;
             }
         }
-        juce::Reverb::Parameters rp;
-        rp.roomSize = g.revsize->load(); rp.damping = 0.4f; rp.wetLevel = 1.0f; rp.dryLevel = 0.0f; rp.width = 1.0f;
-        reverb.setParameters(rp);
-        reverb.processStereo(sendRev.getWritePointer(0), sendRev.getWritePointer(1), total);
-        mainOut.addFrom(0, 0, sendRev, 0, 0, total);
-        mainOut.addFrom(1, 0, sendRev, 1, 0, total);
+        // reverb: predelay, filtros de entrada y Freeverb
+        {
+            const long PN = (long) preL.size();
+            const long pd = juce::jlimit(0L, PN - 2, (long) std::lround(g.revpre->load() * 0.001 * sr));
+            const float cLo = 1.0f - std::exp(-2.0f * juce::MathConstants<float>::pi * g.revlow->load() / (float) sr);
+            const float cHi = std::exp(-2.0f * juce::MathConstants<float>::pi * g.revhigh->load() / (float) sr);
+            float* rl = sendRev.getWritePointer(0); float* rr = sendRev.getWritePointer(1);
+            for (int j = 0; j < total; ++j) {
+                preL[(size_t) prePos] = rl[j]; preR[(size_t) prePos] = rr[j];
+                const long rp = (prePos - pd + PN) % PN;
+                float xl = preL[(size_t) rp], xr = preR[(size_t) rp];
+                prePos = (prePos + 1) % PN;
+                rHigh[0] = xl + cHi * (rHigh[0] - xl); rHigh[1] = xr + cHi * (rHigh[1] - xr);
+                rLow[0] += cLo * (rHigh[0] - rLow[0]); rLow[1] += cLo * (rHigh[1] - rLow[1]);
+                rl[j] = rHigh[0] - rLow[0]; rr[j] = rHigh[1] - rLow[1];
+            }
+            juce::Reverb::Parameters rp;
+            rp.roomSize = g.revsize->load(); rp.damping = g.revdamp->load(); rp.wetLevel = 1.0f; rp.dryLevel = 0.0f;
+            rp.width = g.revwidth->load(); rp.freezeMode = g.revfreeze->load() > 0.5f ? 1.0f : 0.0f;
+            reverb.setParameters(rp);
+            reverb.processStereo(rl, rr, total);
+            const float rlv = g.revlevel->load(), rg = rlv <= -39.9f ? 0.0f : juce::Decibels::decibelsToGain(rlv);
+            mainOut.addFrom(0, 0, sendRev, 0, 0, total, rg);
+            mainOut.addFrom(1, 0, sendRev, 1, 0, total, rg);
+        }
     }
 
     // claqueta de la cuenta previa: suena aparte del monitor
@@ -2651,7 +2841,7 @@ void LareiraProcessor::patPress(int k, bool on)
     if (on) { P.downAt = sampleClock; return; }
     const long long held = P.downAt >= 0 ? sampleClock - P.downAt : 0;
     P.downAt = -1;
-    if (held > (long long) (0.6 * sr)) { P.state = 0; P.n = 0; P.next = 0; P.overdub = false; P.len = 0; P.pos = 0; return; }
+    if (held > (long long) (kLongPress * sr)) { P.n = 0; P.next = 0; P.overdub = false; P.len = 0; P.pos = 0; P.state = 1; return; }
     const bool dbl = sampleClock - P.lastTap < (long long) (0.4 * sr);
     P.lastTap = sampleClock;
     if (dbl && P.tapFrom == 3 && P.state == 4) { P.state = 3; P.overdub = true; P.tapFrom = 0; return; }   // doble toque: overdub
@@ -2678,6 +2868,29 @@ void LareiraProcessor::patPress(int k, bool on)
         case 3: if (P.overdub) { P.overdub = false; P.tapFrom = 0; } else P.state = 4; break;
         case 4: P.state = 3; P.pos = 0; P.next = 0; break;
         default: break;
+    }
+}
+
+void LareiraProcessor::slotTick()
+{
+    const double need = kLongPress * sr;
+    for (int k = 0; k < kNumRecalls; ++k) {
+        auto& P = recPress[(size_t) k];
+        if (P.downAt < 0) { recallHold[(size_t) k] = 0.0f; continue; }
+        const double h = (double) (sampleClock - P.downAt);
+        recallHold[(size_t) k] = (float) juce::jlimit(0.0, 1.0, h / need);
+        if (!P.saved && h >= need) { recallStore(k); P.saved = true; ++slotFlash[(size_t) k]; }
+    }
+    for (int k = 0; k < kNumMemories; ++k) {
+        auto& P = memPress[(size_t) k];
+        if (P.downAt < 0) { memHold[(size_t) k] = 0.0f; continue; }
+        const double h = (double) (sampleClock - P.downAt);
+        memHold[(size_t) k] = (float) juce::jlimit(0.0, 1.0, h / need);
+        if (!P.saved && h >= need) { memStore(k); P.saved = true; ++slotFlash[(size_t) (kNumRecalls + k)]; }
+    }
+    for (int k = 0; k < kNumPatterns; ++k) {
+        const auto& P = pats[(size_t) k];
+        patHold[(size_t) k] = P.downAt < 0 ? 0.0f : (float) juce::jlimit(0.0, 1.0, (double) (sampleClock - P.downAt) / need);
     }
 }
 
@@ -2827,9 +3040,8 @@ void LareiraProcessor::setStepLane(int loop, int lane, int step, float norm)
 
 juce::String LareiraProcessor::stepLaneText(int lane, int v)
 {
-    static const char* names[] = { "-", "SIL", "LP", "HP", "REP4", "REV", "LOFI", "OCT-", "STALL", "REP3", "x2" };
     switch (lane) {
-        case 0: return names[juce::jlimit(0, (int) StStepCount - 1, v)];
+        case 0: return stepFxShort(juce::jlimit(0, (int) StStepCount - 1, v));
         case 1: return v < 0 ? juce::String("-") : juce::String(v + 1);
         case 2: return v == -999 ? juce::String("-") : (v == 0 ? juce::String("C") : (v < 0 ? "L" + juce::String(-v) : "R" + juce::String(v)));
         case 3: return v < 0 ? juce::String("-") : juce::String(v) + "%";
@@ -2850,7 +3062,8 @@ juce::String LareiraProcessor::describeTarget(int t) const
         "x2", "x3", "x4", "/2", "/4", "Deshacer edicion", "Biblioteca: siguiente", "Biblioteca: anterior",
         "Boton unico", "REC sostenido", "OVR sostenido", "MUTE sostenido", "REV sostenido", "RPL sostenido", "Medio tiempo sostenido",
         "Vinyl flick", "Congelar (mantener)", "Pasos on/off",
-        "REC CUE", "Borrar pasos", "Pasos al azar", "Reiniciar (resync)", "Aplicar recorte", "Borrar p-locks" };
+        "REC CUE", "Borrar pasos", "Pasos al azar", "Reiniciar (resync)", "Aplicar recorte", "Borrar p-locks",
+        "Reset de parametros" };
     static_assert(sizeof(names) / sizeof(names[0]) == AcLoopCount, "faltan nombres de acciones");
     if (t <= -10) {
         auto params = const_cast<LareiraProcessor*>(this)->getParameters();
@@ -2877,6 +3090,9 @@ juce::String LareiraProcessor::describeTarget(int t) const
         if (t == AgRecallClear) return "Borrar recalls";
         if (t == AgPatStopAll) return "Parar todos los gestos";
         if (t == AgResyncAll) return "Reiniciar todos (resync)";
+        if (t >= AgPatClr1 && t <= AgPatClrLast) return "Vaciar gesto " + juce::String(t - AgPatClr1 + 1);
+        if (t >= AgRecClr1 && t <= AgRecClrLast) return "Vaciar recall " + juce::String(t - AgRecClr1 + 1);
+        if (t >= AgMemClr1 && t <= AgMemClrLast) return "Vaciar memoria " + juce::String(t - AgMemClr1 + 1);
         return gn[juce::jlimit(0, 11, t - 1000)];
     }
     return juce::String(names[juce::jlimit(0, (int) AcLoopCount - 1, t % 64)]) + " looper " + juce::String(t / 64 + 1);
@@ -2894,6 +3110,71 @@ std::vector<MidiMap> LareiraProcessor::getMaps() const
     const int n = mapCount.load();
     for (int x = 0; x < n; ++x) v.push_back(maps[(size_t) x]);
     return v;
+}
+
+// mapas a XML: los parametros se guardan por su ID (no por indice), asi el mapa
+// sigue valiendo aunque cambie la lista de parametros entre versiones
+std::unique_ptr<juce::XmlElement> LareiraProcessor::mapsToXml() const
+{
+    auto mx = std::make_unique<juce::XmlElement>("MIDIMAP");
+    mx->setAttribute("version", 2);
+    auto params = const_cast<LareiraProcessor*>(this)->getParameters();
+    for (auto& m : getMaps()) {
+        auto* e = mx->createNewChildElement("MAP");
+        e->setAttribute("type", m.type); e->setAttribute("chan", m.chan);
+        e->setAttribute("num", m.num); e->setAttribute("target", m.target);
+        if (m.target <= -10) {
+            const int idx = -10 - m.target;
+            if (idx < params.size())
+                if (auto* w = dynamic_cast<juce::AudioProcessorParameterWithID*>(params[idx])) e->setAttribute("param", w->paramID);
+        }
+        e->setAttribute("desc", describeTarget(m.target));
+    }
+    return mx;
+}
+
+int LareiraProcessor::mapsFromXml(const juce::XmlElement& mx)
+{
+    auto params = getParameters();
+    std::vector<MidiMap> v;
+    for (auto* e : mx.getChildIterator()) {
+        if (!e->hasTagName("MAP")) continue;
+        MidiMap m;
+        m.type = e->getIntAttribute("type"); m.chan = e->getIntAttribute("chan");
+        m.num = e->getIntAttribute("num"); m.target = e->getIntAttribute("target", -1);
+        if (e->hasAttribute("param")) {
+            const auto id = e->getStringAttribute("param");
+            m.target = -1;
+            for (int k = 0; k < params.size(); ++k)
+                if (auto* w = dynamic_cast<juce::AudioProcessorParameterWithID*>(params[k]))
+                    if (w->paramID == id) { m.target = -10 - k; break; }
+        }
+        if (m.target == -1 || (m.type != 1 && m.type != 2)) continue;
+        if ((int) v.size() >= (int) maps.size()) break;
+        v.push_back(m);
+    }
+    {
+        const juce::SpinLock::ScopedLockType sl(mapLock);
+        for (size_t k = 0; k < v.size(); ++k) maps[k] = v[k];
+        mapCount = (int) v.size();
+    }
+    learnVersion = learnVersion + 1;
+    return (int) v.size();
+}
+
+bool LareiraProcessor::saveMidiMap(const juce::File& f) const
+{
+    auto x = mapsToXml();
+    x->setAttribute("plugin", "Lareira");
+    return x->writeTo(f);
+}
+
+bool LareiraProcessor::loadMidiMap(const juce::File& f, juce::String& err)
+{
+    auto x = juce::parseXML(f);
+    if (x == nullptr || !x->hasTagName("MIDIMAP")) { err = "no es un mapa MIDI de Lareira"; return false; }
+    mapsFromXml(*x);
+    return true;
 }
 
 void LareiraProcessor::clearMaps()
@@ -2914,12 +3195,7 @@ void LareiraProcessor::getStateInformation(juce::MemoryBlock& destData)
     mo.writeInt(2);
     auto state = apvts.copyState();
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
-    auto* mx = xml->createNewChildElement("MIDIMAP");
-    for (auto& m : getMaps()) {
-        auto* e = mx->createNewChildElement("MAP");
-        e->setAttribute("type", m.type); e->setAttribute("chan", m.chan);
-        e->setAttribute("num", m.num); e->setAttribute("target", m.target);
-    }
+    xml->addChildElement(mapsToXml().release());
     // secuencias
     auto* sx = xml->createNewChildElement("SEQS");
     for (int i = 0; i < kNumLoops; ++i) {
@@ -2938,6 +3214,7 @@ void LareiraProcessor::getStateInformation(juce::MemoryBlock& destData)
             tx->setAttribute("t" + juce::String(i) + "_" + juce::String(p), nativeBpm[(size_t) i][(size_t) p]);
     xml->setAttribute("libfolder", getLibraryFolder().getFullPathName());
     xml->setAttribute("clockdev", clockOut.deviceId());
+    xml->setAttribute("uiscale", (double) editorScale.load());
     {
         auto* sx2 = xml->createNewChildElement("STEPS");
         for (int i = 0; i < kNumLoops; ++i) {
@@ -3041,15 +3318,7 @@ void LareiraProcessor::setStateInformation(const void* data, int sizeInBytes)
     const int version = mi.readInt();
     if (auto xml = juce::parseXML(mi.readString())) {
         if (auto* mx = xml->getChildByName("MIDIMAP")) {
-            const juce::SpinLock::ScopedLockType sl(mapLock);
-            int n = 0;
-            for (auto* e : mx->getChildIterator()) {
-                if (n >= (int) maps.size()) break;
-                maps[(size_t) n].type = e->getIntAttribute("type"); maps[(size_t) n].chan = e->getIntAttribute("chan");
-                maps[(size_t) n].num = e->getIntAttribute("num"); maps[(size_t) n].target = e->getIntAttribute("target");
-                ++n;
-            }
-            mapCount = n;
+            mapsFromXml(*mx);
             xml->removeChildElement(mx, true);
         }
         if (auto* sx = xml->getChildByName("SEQS")) {
@@ -3182,6 +3451,8 @@ void LareiraProcessor::setStateInformation(const void* data, int sizeInBytes)
             if (cd != clockOut.deviceId()) clockOut.open(cd);
             xml->removeAttribute("clockdev");
         }
+        if (xml->hasAttribute("uiscale")) editorScale = (float) juce::jlimit(0.6, 2.0, xml->getDoubleAttribute("uiscale", 1.0));
+        xml->removeAttribute("uiscale");
         const auto lf = xml->getStringAttribute("libfolder");
         if (lf.isNotEmpty() && juce::File::isAbsolutePath(lf)) setLibraryFolder(juce::File(lf));
         xml->removeAttribute("libfolder");

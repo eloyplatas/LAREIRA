@@ -21,18 +21,16 @@ double StretchVoice::wrapd(double p, double len)
     return p < 0 ? p + len : p;
 }
 
-void StretchVoice::prepare(double sampleRate, int maxBlk, int quality, bool fm)
+void StretchVoice::prepare(double sampleRate, int maxBlk, const RbConfig& cfg)
 {
     sr = sampleRate;
     maxBlock = std::max(1, maxBlk);
-    formants = fm;
-    int opts = RubberBandStretcher::OptionProcessRealTime | RubberBandStretcher::OptionEngineFiner
-             | RubberBandStretcher::OptionPitchHighConsistency | RubberBandStretcher::OptionChannelsTogether;
-    if (quality == 1) opts |= RubberBandStretcher::OptionWindowShort;
-    if (fm) opts |= RubberBandStretcher::OptionFormantPreserved;
+    formants = cfg.formants; formantSemis = cfg.formantSemis;
+    const int opts = cfg.flags(true);
     for (auto& s : st) {
         s.rb = std::make_unique<RubberBandStretcher>((size_t) sampleRate, 2, opts, 1.0, 1.0);
         s.rb->setMaxProcessSize(kChunk);
+        if (cfg.formantScale() > 0.0) s.rb->setFormantScale(cfg.formantScale());
         s.mode = Stream::Idle;
         s.gain = s.gainTarget = 0.0f;
     }
@@ -63,13 +61,18 @@ void StretchVoice::prepare(double sampleRate, int maxBlk, int quality, bool fm)
     reset();
 }
 
-void StretchVoice::setFormants(bool on)
+void StretchVoice::setFormants(bool on, float semis)
 {
-    if (on == formants) return;
-    formants = on;
+    if (on == formants && semis == formantSemis) return;
+    formants = on; formantSemis = semis;
+    const bool pres = on || std::fabs(semis) > 0.01f;
+    const double sc = std::fabs(semis) > 0.01f ? std::pow(2.0, semis / 12.0) : 0.0;
     for (auto& s : st)
-        if (s.rb) s.rb->setFormantOption(on ? RubberBandStretcher::OptionFormantPreserved
-                                            : RubberBandStretcher::OptionFormantShifted);
+        if (s.rb) {
+            s.rb->setFormantOption(pres ? RubberBandStretcher::OptionFormantPreserved
+                                        : RubberBandStretcher::OptionFormantShifted);
+            s.rb->setFormantScale(sc);
+        }
 }
 
 void StretchVoice::reset()

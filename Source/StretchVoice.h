@@ -7,6 +7,7 @@
 #include <memory>
 #include <vector>
 #include "LoopUnit.h"
+#include "TransposeCache.h"
 
 namespace RubberBand { class RubberBandStretcher; }
 
@@ -18,8 +19,8 @@ public:
     ~StretchVoice();
 
     // hilo no-RT
-    void prepare(double sampleRate, int maxBlock, int quality, bool formants);
-    void setFormants(bool on);
+    void prepare(double sampleRate, int maxBlock, const RbConfig& cfg);
+    void setFormants(bool on, float semis = 0.0f);
     void setHostBlock(int n) { hostBlock = n; }
 
     // hilo de audio.
@@ -62,6 +63,7 @@ private:
     float wStream = 0.0f;        // peso del stretcher frente al lector de reserva
     float sGain = 1.0f;
     bool formants = false;
+    float formantSemis = 0.0f;
     std::vector<float> fl, fr, tl, tr, vl, vr, ol, orr;
 };
 

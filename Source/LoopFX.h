@@ -56,12 +56,31 @@ struct FXParams {
     long  cueSrc = 0;             // posicion de origen en el loop
     long  cueElapsed = 0;         // muestras desde que se pulso (al inicio del bloque)
     bool  cueRec = false;         // grabar el cue en los p-locks de slice
+    // v0.8
+    float dry = 1.0f;             // nivel del loop original frente a los cabezales
+    float drive = 0.0f, filtRes = 0.0f, chorus = 0.0f, flanger = 0.0f;
+    float ring = 0.0f, ringFreq = 220.0f, comp = 0.0f, width = 1.0f;
+    struct Tape {
+        bool  on = false;
+        float wow = 0.0f, wowRate = 0.6f, flutter = 0.0f, flutRate = 8.0f;
+        float sat = 0.0f, hiss = 0.0f, age = 0.0f, drop = 0.0f;
+        float disint = 0.0f, disSpeed = 0.5f;
+    } tape;
 };
 
 // 10 efectos por paso (y para los efectos automaticos)
 enum StepType { StNone = 0, StSilence, StLP, StHP, StRepeat, StReverse, StLofi, StOctDown,
-                StStall, StRep3, StDouble, StStepCount };
-constexpr int kNumHeadRates = 6;
+                StStall, StRep3, StDouble,
+                StRep8, StSweep, StBand, StDrive, StRing, StEcho, StScratch, StAccel, StGate4, StComb,
+                StStepCount };
+constexpr int kNumStepFx = StStepCount - 1;      // 20 efectos (tambien los automaticos)
+const char* stepFxName(int type);                // nombre largo (1..20)
+const char* stepFxShort(int type);               // nombre corto para la rejilla (0..20)
+
+// velocidades de lectura de los cabezales: regulares, irregulares y sus reversos
+constexpr int kNumHeadRates = 40;
+double headRate(int index);
+const char* headRateName(int index);
 
 class LoopFX {
 public:
@@ -122,8 +141,28 @@ private:
     float lkPan = 0.0f, lkLvl = 1.0f, stallG = 1.0f;
     long rCount = 0; double extraR = 0.0, oldExtraR = 0.0; int xfR = 0;
     struct HeadS { double d = 0.0, oldD = 0.0; int xf = 0; float lastOff = -1.0f; int lastRate = -1; float g = 0.0f; } hs[3];
+    // v0.8: efectos nuevos por paso
+    float stPost = 0.0f, stG4 = 1.0f; int stPostType = 0;
+    float swIc1[2] = { 0, 0 }, swIc2[2] = { 0, 0 };
+    double ringPh = 0.0, stRingPh = 0.0;
+    std::vector<float> combL, combR; long combW = 0;
+    float dryCur = 1.0f;
+    // v0.8: seccion FX
+    std::vector<float> modL, modR; long modW = 0; double chPh = 0.0, flPh2 = 0.0;
+    std::vector<float> flL, flR;
+    float compEnv = 0.0f, compGain = 1.0f;
+    float drvLp[2] = { 0, 0 };
+    // v0.8: cinta
+    double wowPh2 = 0.0, flutPh2 = 0.0;
+    float wowN = 0.0f, wowNT = 0.0f, flutN = 0.0f, flutNT = 0.0f; long noiseT = 0, noiseT2 = 0;
+    float tPre[2] = { 0, 0 }, tDe[2] = { 0, 0 }, tBump[2] = { 0, 0 }, tHf[2] = { 0, 0 }, tHiss[2] = { 0, 0 };
+    float tDropG = 1.0f, tDropT = 1.0f; long tDropTimer = 0;
+    float disG = 1.0f; uint32_t disSeed = 1;
+    float tapeAmt = 0.0f, disAge = 0.0f;
+    float rnd();
 public:
     bool frozen() const { return fzGain > 0.0f; }
+    float disintegration() const { return disAge; }
     int cueWrites[16] = {};       // salida: paso -> paso de origen grabado por el cue (-2 = nada)
 };
 
