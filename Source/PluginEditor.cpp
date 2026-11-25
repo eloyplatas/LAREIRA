@@ -60,6 +60,7 @@ juce::String stateName(int st)
 
 struct CmdDef { const char* label; int action; int ctrl; const char* tip; };
 const CmdDef kCmds[] = {
+    { "\xc3\x9aNICO", AcMulti, CnMulti,     "Boton unico: graba, cierra y hace overdub segun el estado (REC > PLAY > OVR o REC > OVR > PLAY, en SINCRONIA Y GRABACION). Con el looper parado, lo arranca. Ideal para un pedal" },
     { "REC",   AcRec,      CnRecord,     "Grabar (pulsacion larga por MIDI: borrar)" },
     { "OVR",   AcOvr,      CnOverdub,    "Overdub" },
     { "MULT",  AcMult,     CnMultiply,   "Multiply" },
@@ -436,13 +437,14 @@ void ParamGrid::paint(juce::Graphics& g)
 LoopStrip::LoopStrip(LareiraProcessor& p, int index, std::vector<Learnable>& learn) : proc(p), idx(index)
 {
     for (const auto& c : kCmds) {
-        auto* b = cmdButtons.add(new juce::TextButton(c.label));
+        auto* b = cmdButtons.add(new juce::TextButton(U(c.label)));
         const int id = idx * 64 + c.action;
         b->onClick = [this, id] { proc.sendAction(id, true); };
         b->setTooltip(juce::String(c.tip) + "   MIDI: " + LareiraProcessor::noteName(
             (int) proc.apvts.getRawParameterValue("ctrlbase")->load() + c.ctrl));
         addAndMakeVisible(b);
         learn.push_back({ b, [id] { return id; } });
+        if (c.action == AcMulti) { b->setColour(juce::TextButton::buttonColourId, kOn); b->setColour(juce::TextButton::textColourOffId, kAccent); }
     }
     auto knob = [this](juce::Slider& s) {
         s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
@@ -506,9 +508,9 @@ void LoopStrip::resized()
 void LoopStrip::refresh()
 {
     auto& S = proc.status[(size_t) idx];
-    cmdButtons[14]->setColour(juce::TextButton::buttonColourId,
-        S.stopped.load() ? juce::Colour(0xff5b5e66) : (S.stopPending.load() ? juce::Colour(0xffd9a13b) : kPanel2));
     cmdButtons[15]->setColour(juce::TextButton::buttonColourId,
+        S.stopped.load() ? juce::Colour(0xff5b5e66) : (S.stopPending.load() ? juce::Colour(0xffd9a13b) : kPanel2));
+    cmdButtons[16]->setColour(juce::TextButton::buttonColourId,
         S.seqRec.load() ? juce::Colour(0xffe5484d) : (S.seqOn.load() ? juce::Colour(0xff46a758) : kPanel2));
     const bool sel = proc.selectedLoop.load() == idx;
     selBtn.setColour(juce::TextButton::buttonColourId, sel ? kLoopCol[idx].withAlpha(0.28f) : kPanel2);
@@ -759,22 +761,21 @@ DetailPanel::DetailPanel(LareiraProcessor& p, std::vector<Learnable>& learn) : p
     addAndMakeVisible(resetBtn);
     learn.push_back({ &resetBtn, [&P] { return P.selectedLoop.load() * 64 + AcResetParams; } });
 
-    // ---- MEZCLA ----
+    // ---- MEZCLA ----   (nivel, pan, feedback, SYNC, TECLADO y PLAY estan en la tira)
     {
         auto& G = *pages[0];
-        G.card(U("Nivel, afinación, dinámica y envíos"), 0, 0, 8, 8);
-        G.knob("level", "Nivel", 0, 1); G.knob("pan", "Pan", 1, 1); G.knob("fb", "Feedback", 2, 1); G.knob("transp", "Transp.", 3, 1);
-        G.knob("fine", "Fina", 4, 1); G.knob("comp", "Compresor", 5, 1); G.knob("delsend", "Env. delay", 6, 1); G.knob("revsend", "Env. reverb", 7, 1);
-        G.card("Aislador", 0, 8, 4, 8);
+        G.card(U("Afinación, dinámica y envíos"), 0, 0, 5, 8);
+        G.knob("transp", "Transp.", 0, 1); G.knob("fine", "Fina", 1, 1); G.knob("comp", "Compresor", 2, 1);
+        G.knob("delsend", "Env. delay", 3, 1); G.knob("revsend", "Env. reverb", 4, 1);
+        G.card(U("Estéreo"), 5, 0, 3, 8);
+        G.knob("phase", "Fase", 5, 1); G.knob("skew", "Skew", 6, 1); G.knob("width", "Ancho", 7, 1);
+        G.card("Aislador y lo-fi", 0, 8, 4, 8);
         G.knob("isolo", "Graves", 0, 9); G.knob("isomid", "Medios", 1, 9); G.knob("isohi", "Agudos", 2, 9); G.knob("lofi", "Lo-fi", 3, 9);
-        G.card(U("Estéreo"), 4, 8, 4, 8);
-        G.knob("phase", "Fase", 4, 9); G.knob("skew", "Skew", 5, 9); G.knob("width", "Ancho", 6, 9);
-        G.card("Entrada y transporte", 0, 16, 8, 9);
-        G.combo("input", "Entrada que graba", 0, 17); G.combo("startmode", "Arranque", 2, 17); G.combo("stopmode", "Parada", 4, 17); G.combo("pgroup", "Grupo exclusivo", 6, 17);
-        G.toggle("lsync", "SYNC", 0, 21); G.toggle("kbd", "TECLADO", 1, 21); G.toggle("restart", "DESDE EL INICIO", 2, 21, 2);
-        G.toggle("fbplay", "DESVANECER", 4, 21, 2);
-        auto& play = G.action(AcPlayStop, "PLAY/STOP", 6, 21, 2);
-        G.refreshers.push_back([&P, &play] { play.setColour(juce::TextButton::buttonColourId, P.status[(size_t) P.selectedLoop.load()].stopped.load() ? juce::Colour(0xff5b5e66) : kPanel2); });
+        G.card("Arranque y parada", 4, 8, 4, 8);
+        G.combo("startmode", "Arranque", 4, 9); G.combo("stopmode", "Parada", 6, 9);
+        G.toggle("restart", "DESDE EL INICIO", 4, 13, 2); G.toggle("fbplay", "DESVANECER", 6, 13, 2);
+        G.card("Entrada y grupo", 0, 16, 8, 5);
+        G.combo("input", "Entrada que graba", 0, 17, 3); G.combo("pgroup", "Grupo exclusivo", 3, 17, 2);
     }
     // ---- FX ----
     {
@@ -782,7 +783,6 @@ DetailPanel::DetailPanel(LareiraProcessor& p, std::vector<Learnable>& learn) : p
         G.card(U("Filtro, saturación y modulación"), 0, 0, 8, 8);
         G.knob("filt", "Filtro LP|HP", 0, 1); G.knob("filtres", "Resonancia", 1, 1); G.knob("drive", "Drive", 2, 1);
         G.knob("chorus", "Chorus", 3, 1); G.knob("flanger", "Flanger", 4, 1); G.knob("ring", "Ring mod", 5, 1); G.knob("ringfreq", "Frec. ring", 6, 1);
-        G.knob("tremdepth", U("Prof. trémolo"), 7, 1);
         G.card("Ritmo y movimiento", 0, 8, 8, 12);
         auto& stut = G.momentary(AcStutter, "STUTTER", 0, 10); G.combo("stutdiv", U("División"), 1, 9);
         G.toggle("scr", "SCRAMBLE", 3, 10); G.combo("scrdiv", U("División"), 4, 9);
@@ -790,7 +790,7 @@ DetailPanel::DetailPanel(LareiraProcessor& p, std::vector<Learnable>& learn) : p
         auto& frz = G.momentary(AcFreeze, "CONGELAR", 7, 10);
         G.toggle("tape", "TAPE STOP", 0, 14); G.knob("tapetime", "Tiempo", 1, 13);
         G.combo("slicer", "Slicer", 2, 13); G.knob("slicedepth", "Prof.", 4, 13);
-        G.combo("trem", U("Trémolo"), 5, 13); G.toggle("trempan", "AUTOPAN", 7, 14);
+        G.combo("trem", U("Trémolo"), 5, 13); G.knob("tremdepth", "Prof.", 7, 13); G.toggle("trempan", "AUTOPAN", 5, 17, 2);
         G.card("Ventanas", 0, 20, 8, 8);
         G.combo("win", U("Ventana rítmica"), 0, 21); G.knob("winstart", "Inicio", 2, 21);
         G.knob("wpos", "Libre: inicio", 4, 21); G.knob("wlen", "Libre: long.", 5, 21);
@@ -829,9 +829,6 @@ DetailPanel::DetailPanel(LareiraProcessor& p, std::vector<Learnable>& learn) : p
             const float d = P.disint[(size_t) l].load();
             dl->setText(d > 0.0005f ? U("desintegrado ") + juce::String(juce::roundToInt(d * 100.0f)) + " %" : juce::String(), juce::dontSendNotification);
         });
-        G.card("Paradas de cinta", 0, 16, 8, 8);
-        G.toggle("tape", "TAPE STOP", 0, 19); G.knob("tapetime", "Tiempo", 1, 17); G.action(AcVinyl, "VINYL", 2, 19);
-        G.knob("filt", "Filtro LP|HP", 4, 17); G.knob("lofi", "Lo-fi", 5, 17);
     }
     // ---- TIEMPO ----
     {
@@ -847,15 +844,14 @@ DetailPanel::DetailPanel(LareiraProcessor& p, std::vector<Learnable>& learn) : p
         G.card("Automatismos", 0, 12, 8, 8);
         G.combo("resetbars", "Reiniciar cada", 0, 13); G.knob("ovrlaps", "OVR vueltas", 2, 13); G.knob("fan", "Encadenar", 3, 13);
         G.combo("faact", U("Acción encadenada"), 4, 13, 4);
-        G.card(U("Secuencia de transposición y partes"), 0, 20, 8, 9);
-        auto& sr = G.action(AcSeqRec, "SEQ REC", 0, 21, 2); auto& so = G.action(AcSeqOnOff, "SEQ ON/OFF", 2, 21, 2);
-        auto& nx = G.action(AcNextPart, "PARTE SIG.", 4, 21, 2);
+        G.card(U("Secuencia de transposición y partes"), 0, 20, 8, 5);
+        auto& so = G.action(AcSeqOnOff, "SEQ ON/OFF", 0, 22, 2);
+        auto& nx = G.action(AcNextPart, "PARTE SIG.", 2, 22, 2);
         juce::TextButton* pb[4];
-        for (int k = 0; k < kMaxParts; ++k) pb[k] = &G.action(AcPartA + k, juce::String::charToString((juce::juce_wchar) ('A' + k)), k, 24);
-        G.refreshers.push_back([&P, &fix, &sr, &so, &nx, pb] {
+        for (int k = 0; k < kMaxParts; ++k) pb[k] = &G.action(AcPartA + k, juce::String::charToString((juce::juce_wchar) ('A' + k)), 4 + k, 22);
+        G.refreshers.push_back([&P, &fix, &so, &nx, pb] {
             const auto& S = P.status[(size_t) P.selectedLoop.load()];
             fix.setColour(juce::TextButton::buttonColourId, S.stretching.load() ? juce::Colour(0xffd9a13b) : kPanel2);
-            sr.setColour(juce::TextButton::buttonColourId, S.seqRec.load() ? juce::Colour(0xffe5484d) : kPanel2);
             so.setColour(juce::TextButton::buttonColourId, S.seqOn.load() ? juce::Colour(0xff46a758) : kPanel2);
             const int np = P.numParts.load();
             nx.setEnabled(np > 1);
@@ -904,7 +900,6 @@ DetailPanel::DetailPanel(LareiraProcessor& p, std::vector<Learnable>& learn) : p
         G.card("Mantener pulsado", 0, 18, 8, 5);
         G.momentary(AcSusRec, "REC", 0, 20); G.momentary(AcSusOvr, "OVR", 1, 20); G.momentary(AcSusMute, "MUTE", 2, 20);
         G.momentary(AcSusRev, "REV", 3, 20); G.momentary(AcSusRpl, "RPL", 4, 20); G.momentary(AcSusHalf, "1/2", 5, 20);
-        G.action(AcMulti, U("BOTÓN ÚNICO"), 6, 20, 2);
         G.refreshers.push_back([this, &und] {
             und.setEnabled(proc.hasBackup(loop));
             const int cnt = proc.libraryCount();
@@ -940,24 +935,23 @@ DetailPanel::DetailPanel(LareiraProcessor& p, std::vector<Learnable>& learn) : p
             G.toggle("afx" + juce::String(k + 1) + "_", stepFxShort(k + 1), 3 + k % 5, 17 + (k / 5) * 2).setTooltip(U("Efecto automático: ") + stepFxName(k + 1));
         G.refreshers.push_back([this] { for (auto& c : cells) c.repaint(); });
     }
-    // ---- CABEZALES ----
+    // ---- CABEZALES ----   (el nivel master es el Nivel de la tira)
     {
         auto& G = *pages[6];
-        G.card(U("Mezcla: loop original + cabezales → nivel del looper"), 0, 0, 8, 7);
-        G.knob("hdry", "Loop original", 0, 1); G.knob("h1lvl", "Cabezal A", 1, 1); G.knob("h2lvl", "Cabezal B", 2, 1); G.knob("h3lvl", "Cabezal C", 3, 1);
-        auto& mst = G.knob("level", "Nivel (master)", 5, 1);
-        mst.setColour(juce::Slider::rotarySliderFillColourId, juce::Colours::white.withAlpha(0.85f));
-        static const char* hn[] = { "Cabezal A", "Cabezal B", "Cabezal C" };
         static const juce::uint32 hc[] = { 0xff4ab8e0, 0xffb48be8, 0xffe8795a };
+        G.card(U("Mezcla: loop original + cabezales (el master es el Nivel de la tira)"), 0, 0, 8, 8);
+        G.knob("hdry", "Loop original", 0, 1);
+        static const char* hl[] = { "Cabezal A", "Cabezal B", "Cabezal C" };
+        for (int h = 0; h < 3; ++h) G.knob("h" + juce::String(h + 1) + "lvl", hl[h], 2 + h, 1).setColour(juce::Slider::rotarySliderFillColourId, juce::Colour(hc[h]));
+        static const char* hn[] = { "Cabezal A", "Cabezal B", "Cabezal C" };
         const std::vector<std::pair<int, juce::String>> heads { { 0, "Regulares" }, { 10, "Irregulares" }, { 20, "Reverso: regulares" }, { 30, "Reverso: irregulares" } };
         for (int h = 0; h < 3; ++h) {
             const juce::String H = "h" + juce::String(h + 1);
-            const int y = 7 + h * 8;
-            G.card(hn[h], 0, y, 8, 8, juce::Colour(hc[h]));
-            G.knob(H + "lvl", "Nivel", 0, y + 1).setColour(juce::Slider::rotarySliderFillColourId, juce::Colour(hc[h]));
-            G.combo(H + "rate", "Velocidad de lectura", 1, y + 2, 2, true, heads);
-            G.knob(H + "off", "Desfase", 3, y + 1).setColour(juce::Slider::rotarySliderFillColourId, juce::Colour(hc[h]));
-            G.knob(H + "pan", "Pan", 4, y + 1).setColour(juce::Slider::rotarySliderFillColourId, juce::Colour(hc[h]));
+            const int x = (h % 2) * 4, y = 8 + (h / 2) * 8;
+            G.card(hn[h], x, y, 4, 8, juce::Colour(hc[h]));
+            G.combo(H + "rate", "Velocidad de lectura", x, y + 2, 2, true, heads);
+            G.knob(H + "off", "Desfase", x + 2, y + 1).setColour(juce::Slider::rotarySliderFillColourId, juce::Colour(hc[h]));
+            G.knob(H + "pan", "Pan", x + 3, y + 1).setColour(juce::Slider::rotarySliderFillColourId, juce::Colour(hc[h]));
         }
     }
 
@@ -1092,7 +1086,6 @@ GlobalPanel::GlobalPanel(LareiraProcessor& p, std::vector<Learnable>& learn, std
         G.combo("fixmode", "Fijar tempo", 4, 1, 2, false); G.combo("countin", "Cuenta previa", 6, 1, 2, false);
         G.knob("eighths", "Corch./ciclo", 8, 1, false); G.knob("metrolevel", U("Metrónomo"), 9, 1, false);
         G.toggle("tfollow", "SEGUIR TEMPO DEL HOST", 0, 5, 3, 1, false); G.toggle("htransport", "SEGUIR TRANSPORTE", 3, 5, 3, 1, false);
-        G.toggle("metro", U("METRÓNOMO"), 6, 5, 2, 1, false);
         G.toggle("group", "COMANDOS A MARCADOS", 0, 8, 3, 1, false); G.toggle("fitimport", "AJUSTAR AL IMPORTAR", 3, 8, 3, 1, false);
         G.card(U("Grabación"), 10, 0, 9, 11);
         G.combo("reclen", "Grabar", 10, 1, 2, false); G.combo("afterrec", "Tras grabar", 12, 1, 2, false);
@@ -1113,8 +1106,6 @@ GlobalPanel::GlobalPanel(LareiraProcessor& p, std::vector<Learnable>& learn, std
         G.card(U("Transposición y armonizador"), 10, 0, 9, 11);
         G.combo("tmode", U("Transposición"), 10, 1, 3, false); G.combo("harm", "Armonizador", 13, 1, 2, false);
         G.combo("hkey", "Tono", 15, 1, 2, false); G.combo("hscale", "Escala", 17, 1, 2, false);
-        G.toggle("formant", "FORMANTES", 10, 6, 2, 1, false);
-        G.knob("rbformant", "Formantes +/-", 12, 4, false);
         G.refreshers.push_back([this, &dm] {
             const int base = (int) proc.apvts.getRawParameterValue("ctrlbase")->load();
             auto N = [base](int o) { return LareiraProcessor::noteName(base + o); };
