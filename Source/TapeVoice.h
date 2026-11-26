@@ -4,6 +4,7 @@
 #pragma once
 
 #include <vector>
+#include "FastMath.h"
 #include <cmath>
 #include "LoopUnit.h"
 
@@ -47,7 +48,7 @@ public:
                 const float l = herm(tmpL, i, f), r = herm(tmpR, i, f);
                 if (gain < gainTarget * stateGain) gain = std::min(gainTarget * stateGain, gain + gainStep);
                 else if (gain > gainTarget * stateGain) gain = std::max(gainTarget * stateGain, gain - gainStep);
-                const float g = std::sin(gain * 1.5707963f);
+                const float g = eqIn(gain);
                 L[j + k] += l * g; R[j + k] += r * g;
                 pos += rate;
             }

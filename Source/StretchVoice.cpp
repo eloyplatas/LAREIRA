@@ -1,4 +1,5 @@
 #include "StretchVoice.h"
+#include "FastMath.h"
 #include "rubberband/RubberBandStretcher.h"
 #include <cmath>
 #include <cstring>
@@ -240,7 +241,7 @@ void StretchVoice::process(const LoopUnit& u, long len, int dir, double q, doubl
         for (int j = k; j < n; ++j) {
             if (g < s.gainTarget) g = std::min(s.gainTarget, g + xfStep);
             else if (g > s.gainTarget) g = std::max(s.gainTarget, g - xfStep);
-            const float ge = std::sin(g * 1.5707963f);
+            const float ge = eqIn(g);
             tl[(size_t) j] += ol[(size_t) j] * ge;
             tr[(size_t) j] += orr[(size_t) j] * ge;
         }
@@ -254,7 +255,7 @@ void StretchVoice::process(const LoopUnit& u, long len, int dir, double q, doubl
     for (int j = 0; j < n; ++j) {
         if (w < wT) w = std::min(wT, w + xfStep); else if (w > wT) w = std::max(wT, w - xfStep);
         if (sg < stateGain) sg = std::min(stateGain, sg + xfStep * 0.5f); else if (sg > stateGain) sg = std::max(stateGain, sg - xfStep * 0.5f);
-        const float a = std::cos(w * 1.5707963f), b = std::sin(w * 1.5707963f);
+        const float a = eqOut(w), b = eqIn(w);
         L[j] = (L[j] * a + tl[(size_t) j] * b) * sg;
         R[j] = (R[j] * a + tr[(size_t) j] * b) * sg;
     }
@@ -321,7 +322,7 @@ bool stretchOffline(const float* L, const float* R, long n, long target, double 
         for (long i = 0; i < xf; ++i) {
             const long k = off + target + i;
             if (k >= got) break;
-            const float a = std::sin(1.5707963f * (float) i / (float) xf), b = std::cos(1.5707963f * (float) i / (float) xf);
+            const float a = eqIn((float) i / (float) xf), b = eqOut((float) i / (float) xf);
             outL[(size_t) i] = outL[(size_t) i] * a + oL[(size_t) k] * b;
             outR[(size_t) i] = outR[(size_t) i] * a + oR[(size_t) k] * b;
         }

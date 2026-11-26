@@ -362,7 +362,6 @@ private:
     bool prepared = false;
     double tempoCounter = 0.0;
     long long lastUnitIndex = LLONG_MIN;
-    int lastQuality = -1;
     int lastMem = -1, lastParts = -1;
     std::array<int, lareira::kNumLoops> lastState {};
     std::array<float, lareira::kNumLoops> levelCur {}, panCur {};

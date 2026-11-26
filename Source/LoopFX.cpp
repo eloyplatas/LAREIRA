@@ -1,4 +1,5 @@
 #include "LoopFX.h"
+#include "FastMath.h"
 #include <cmath>
 #include <algorithm>
 
@@ -34,6 +35,21 @@ double headRate(int i) { return kHR[std::clamp(i, 0, kNumHeadRates - 1)].r; }
 const char* headRateName(int i) { return kHR[std::clamp(i, 0, kNumHeadRates - 1)].name; }
 const char* stepFxName(int t) { return kStepLong[std::clamp(t, 0, (int) StStepCount - 1)]; }
 const char* stepFxShort(int t) { return kStepShort[std::clamp(t, 0, (int) StStepCount - 1)]; }
+
+// ---------------------------------------------------------------------------
+// matematica rapida para el bucle por muestra (precision de sobra para audio)
+// ---------------------------------------------------------------------------
+static inline float svfG(float fc, double sr) { return std::tan(3.14159265f * std::min(fc, (float) sr * 0.45f) / (float) sr); }
+static inline void svfK(float& x, float& c1, float& c2, float g, bool hp)
+{
+    const float k = 1.4142135f;
+    const float a1 = 1.0f / (1.0f + g * (g + k)), a2 = g * a1, a3 = g * a2;
+    const float v3 = x - c2;
+    const float v1 = a1 * c1 + a2 * v3;
+    const float v2 = c2 + a2 * c1 + a3 * v3;
+    c1 = 2.0f * v1 - c1; c2 = 2.0f * v2 - c2;
+    x = hp ? (x - k * v1 - v2) : v2;
+}
 
 float LoopFX::rnd() { return (float) (rng() & 0xffffff) / 8388608.0f - 1.0f; }
 
@@ -79,6 +95,9 @@ void LoopFX::prepare(double sampleRate, int maxBlock, int historyPow2)
     combL.assign(pow2(0.03 * sr), 0.0f); combR.assign(combL.size(), 0.0f);
     modL.assign(pow2(0.05 * sr), 0.0f); modR.assign(modL.size(), 0.0f);
     flL.assign(pow2(0.012 * sr), 0.0f); flR.assign(flL.size(), 0.0f);
+    gLp700 = svfG(700.0f, sr); gHp2200 = svfG(2200.0f, sr);
+    isoCA = 1.0f - std::exp(-2.0f * 3.14159265f * 250.0f / (float) sr);
+    isoCB = 1.0f - std::exp(-2.0f * 3.14159265f * 2500.0f / (float) sr);
     (void) maxBlock;
     reset();
 }
@@ -113,19 +132,7 @@ void LoopFX::reset()
     combW = modW = 0; compEnv = 0.0f; compGain = 1.0f; dryCur = 1.0f;
     tDropG = tDropT = 1.0f; tDropTimer = 0; disG = 1.0f; tapeAmt = 0.0f;
     wowN = wowNT = flutN = flutNT = 0.0f; noiseT = noiseT2 = 0;
-}
-
-static inline void svf(float& x, float& c1, float& c2, float fc, double sr, bool hp)
-{
-    const float g = std::tan(3.14159265f * std::min(fc, (float) sr * 0.45f) / (float) sr);
-    const float k = 1.4142135f;
-    const float a1 = 1.0f / (1.0f + g * (g + k)), a2 = g * a1, a3 = g * a2;
-    const float v3 = x - c2;
-    const float v1 = a1 * c1 + a2 * v3;
-    const float v2 = c2 + a2 * c1 + a3 * v3;
-    c1 = 2.0f * v1 - c1;
-    c2 = 2.0f * v2 - c2;
-    x = hp ? (x - k * v1 - v2) : v2;
+    hfDrop = -1.0f; hfAge = -1.0f; fltLast = 1e9f; lfLast = -1.0f; compCnt = 0;
 }
 
 static const unsigned kSlicePat[] = { 0, 0xCCCC, 0xAAAA, 0, 0xDDDD, 0xC30C };
@@ -186,6 +193,20 @@ void LoopFX::process(float* L, float* R, int n, long loopPos, long loopLen, long
                      int dir, bool playing, const FXParams& prm, bool contentChanged)
 {
     if (contentChanged) { passCount = 0; lastSlice = -1; disSeed = (uint32_t) rng() | 1u; }
+    // looper parado o vacio y en silencio desde hace un rato: no hay nada que procesar.
+    // Se mantiene el historial en cero y el reloj interno avanzando (sin coste por efecto).
+    if (!playing && !prm.freeze && fzGain <= 0.0f && stutterArm < 0 && !stutterOn) {
+        bool silent = true;
+        for (int j = 0; j < n && silent; ++j) silent = L[j] == 0.0f && R[j] == 0.0f;
+        idleSamples = silent ? idleSamples + n : 0;
+        if (silent && idleSamples > (long) (2.0 * sr)) {
+            for (int j = 0; j < n; ++j) { hL[(size_t) ((w + j) & mask)] = 0.0f; hR[(size_t) ((w + j) & mask)] = 0.0f; }
+            w += n;
+            filtCur = prm.filter;
+            for (auto& c : cueWrites) c = -2;
+            return;
+        }
+    } else idleSamples = 0;
     for (auto& c : cueWrites) c = -2;
     const bool canTime = playing && loopLen > 128 && loopLen < (mask + 1) - 8192;
     const long base = (cycleLen > 0 && cycleLen <= loopLen) ? cycleLen : loopLen;
@@ -310,7 +331,7 @@ void LoopFX::process(float* L, float* R, int n, long loopPos, long loopLen, long
             case StRep8:   { const long Rp = std::max<long>(8, stS / 8); dT += (double) (stE - stE % Rp); cont = false; break; }
             case StScratch: {
                 const double u = (double) stE / (double) stS;
-                dT += 0.12 * (double) stS * (1.0 - std::cos(2.0 * M_PI * 2.0 * u)); cont = true;
+                dT += 0.12 * (double) stS * (1.0 - fcos((float) (2.0 * M_PI * 2.0 * u))); cont = true;
                 break;
             }
             case StAccel: dT -= 0.5 * (double) stE; if (dT < 0.0) dT += (double) loopLen; cont = true; break;
@@ -358,7 +379,7 @@ void LoopFX::process(float* L, float* R, int n, long loopPos, long loopLen, long
             wowN += (wowNT - wowN) * (float) (2.0 * M_PI * T.wowRate / sr);
             flutN += (flutNT - flutN) * (float) (2.0 * M_PI * T.flutRate * 1.7 / sr);
             const double aw = (double) T.wow * 0.006 * sr, af = (double) T.flutter * 0.00045 * sr;
-            dW = aw * (1.0 + 0.7 * std::sin(wowPh2) + 0.3 * wowN) + af * (1.0 + 0.6 * std::sin(flutPh2) + 0.4 * flutN);
+            dW = aw * (1.0 + 0.7 * fsin((float) wowPh2) + 0.3 * wowN) + af * (1.0 + 0.6 * fsin((float) flutPh2) + 0.4 * flutN);
         }
 
         // canal derecho: fase (retraso fijo) y skew (loop propio mas corto que deriva)
@@ -381,14 +402,14 @@ void LoopFX::process(float* L, float* R, int n, long loopPos, long loopLen, long
             const double dOld = oldDelay + tapeDelay + dW;
             const float ol = readFrac(hL, dOld), orr = readFrac(hR, dOld + extraR);
             const float u = (float) xfPos / (float) xfLen;
-            const float ga = std::sin(u * 1.5707963f), gb = std::cos(u * 1.5707963f);
+            const float ga = fsin(u * 1.5707963f), gb = fcos(u * 1.5707963f);
             yl = yl * ga + ol * gb; yr = yr * ga + orr * gb;
             if (++xfPos >= xfLen) xfActive = false;
         }
         if (xfR > 0) {
             const float u = 1.0f - (float) xfR / (float) xfLen;
             const float o = readFrac(hR, dMain + oldExtraR);
-            yr = yr * std::sin(u * 1.5707963f) + o * std::cos(u * 1.5707963f);
+            yr = yr * fsin(u * 1.5707963f) + o * fcos(u * 1.5707963f);
             --xfR;
         }
         if (stallG < 1.0f) { yl *= stallG; yr *= stallG; }
@@ -427,7 +448,7 @@ void LoopFX::process(float* L, float* R, int n, long loopPos, long loopLen, long
                 float hl = readFrac(hL, H.d + dW), hr = readFrac(hR, H.d + dW);
                 if (H.xf > 0) {
                     const float u = 1.0f - (float) H.xf / (float) xfLen;
-                    const float a = std::sin(u * 1.5707963f), b = std::cos(u * 1.5707963f);
+                    const float a = fsin(u * 1.5707963f), b = fcos(u * 1.5707963f);
                     hl = hl * a + readFrac(hL, std::max(0.0, H.oldD) + dW) * b;
                     hr = hr * a + readFrac(hR, std::max(0.0, H.oldD) + dW) * b;
                     --H.xf;
@@ -469,16 +490,20 @@ void LoopFX::process(float* L, float* R, int n, long loopPos, long loopLen, long
             } else tDropT = 1.0f;
             tDropG += (tDropT - tDropG) * 0.004f / sc;
             const float drv = 1.0f + 4.0f * T.sat, bias = 0.15f * T.sat;
-            const float tb = std::tanh(bias);
+            const float tb = ftanh(bias);
             const float cPre = cPreK, cBump = cBumpK;
-            const float fcHf = 20000.0f * std::pow(0.12f, age) * (0.35f + 0.65f * tDropG);
-            const float cHf = std::exp(-2.0f * 3.14159265f * fcHf / (float) sr);
+            if (std::abs(tDropG - hfDrop) > 0.002f || age != hfAge) {
+                hfDrop = tDropG; hfAge = age;
+                const float fcHf = 20000.0f * std::pow(0.12f, age) * (0.35f + 0.65f * tDropG);
+                hfC = std::exp(-2.0f * 3.14159265f * fcHf / (float) sr);
+            }
+            const float cHf = hfC;
             for (int c = 0; c < 2; ++c) {
                 float x = *io[c];
                 if (T.sat > 0.0f) {
                     tPre[c] = x + cPre * (tPre[c] - x);
                     const float xe = x + (x - tPre[c]) * 1.2f * T.sat;          // pre-enfasis
-                    float y = (std::tanh(drv * xe + bias) - tb) / (1.0f + 0.6f * (drv - 1.0f));
+                    float y = (ftanh(drv * xe + bias) - tb) / (1.0f + 0.6f * (drv - 1.0f));
                     tDe[c] = y + cPre * (tDe[c] - y);
                     y = y - (y - tDe[c]) * 0.55f * T.sat;                         // de-enfasis
                     tBump[c] += cBump * (y - tBump[c]);
@@ -499,8 +524,11 @@ void LoopFX::process(float* L, float* R, int n, long loopPos, long loopLen, long
         if (std::abs(filtCur) > 0.02f) {
             const bool hp = filtCur > 0.0f;
             const float amt = std::abs(filtCur);
-            const float fc = hp ? 20.0f * std::pow(250.0f, amt) : 20000.0f * std::pow(0.01f, amt);
-            const float g = std::tan(3.14159265f * std::min(fc, (float) sr * 0.45f) / (float) sr);
+            if (filtCur != fltLast) {
+                fltLast = filtCur;
+                fltG = svfG(hp ? 20.0f * std::pow(250.0f, amt) : 20000.0f * std::pow(0.01f, amt), sr);
+            }
+            const float g = fltG;
             const float k = 1.4142135f * (1.0f - 0.93f * std::clamp(prm.filtRes, 0.0f, 1.0f));
             const float a1 = 1.0f / (1.0f + g * (g + k)), a2 = g * a1, a3 = g * a2;
             float* io[2] = { &yl, &yr };
@@ -517,8 +545,7 @@ void LoopFX::process(float* L, float* R, int n, long loopPos, long loopLen, long
 
         // isolator de 3 bandas
         {
-            const float cA = 1.0f - std::exp(-2.0f * 3.14159265f * 250.0f / (float) sr);
-            const float cB = 1.0f - std::exp(-2.0f * 3.14159265f * 2500.0f / (float) sr);
+            const float cA = isoCA, cB = isoCB;
             float* io[2] = { &yl, &yr };
             for (int c = 0; c < 2; ++c) {
                 isoA[c] += cA * (*io[c] - isoA[c]);
@@ -529,11 +556,11 @@ void LoopFX::process(float* L, float* R, int n, long loopPos, long loopLen, long
         }
         // drive
         if (prm.drive > 0.001f) {
-            const float d = prm.drive, drv = 1.0f + 14.0f * d * d, b = 0.2f * d, tb = std::tanh(b);
+            const float d = prm.drive, drv = 1.0f + 14.0f * d * d, b = 0.2f * d, tb = ftanh(b);
             const float mk = 1.0f / (0.9f * std::sqrt(drv));
             float* io[2] = { &yl, &yr };
             for (int c = 0; c < 2; ++c) {
-                float y = (std::tanh(drv * *io[c] + b) - tb) * mk;
+                float y = (ftanh(drv * *io[c] + b) - tb) * mk;
                 drvLp[c] = y + cDrvLp * (drvLp[c] - y);
                 *io[c] = drvLp[c];
             }
@@ -541,7 +568,7 @@ void LoopFX::process(float* L, float* R, int n, long loopPos, long loopLen, long
         // ring mod
         if (prm.ring > 0.001f) {
             ringPh += 2.0 * M_PI * std::clamp((double) prm.ringFreq, 5.0, 5000.0) / sr; if (ringPh > 2.0 * M_PI) ringPh -= 2.0 * M_PI;
-            const float m = (1.0f - prm.ring) + prm.ring * (float) std::sin(ringPh);
+            const float m = (1.0f - prm.ring) + prm.ring * fsin((float) ringPh);
             yl *= m; yr *= m;
         }
         // chorus y flanger (lineas cortas moduladas)
@@ -550,7 +577,7 @@ void LoopFX::process(float* L, float* R, int n, long loopPos, long loopLen, long
             modL[(size_t) (modW & mm)] = yl; modR[(size_t) (modW & mm)] = yr;
             if (prm.chorus > 0.001f) {
                 chPh += 2.0 * M_PI * 0.8 / sr; if (chPh > 2.0 * M_PI) chPh -= 2.0 * M_PI;
-                const double dl = (0.012 + 0.004 * std::sin(chPh)) * sr, dr = (0.012 + 0.004 * std::cos(chPh)) * sr;
+                const double dl = (0.012 + 0.004 * fsin((float) chPh)) * sr, dr = (0.012 + 0.004 * fcos((float) chPh)) * sr;
                 const float tl = readBuf(modL, modW, dl), tr2 = readBuf(modR, modW, dr);
                 const float c = prm.chorus;
                 yl = yl * (1.0f - 0.35f * c) + tl * 0.65f * c;
@@ -558,7 +585,7 @@ void LoopFX::process(float* L, float* R, int n, long loopPos, long loopLen, long
             }
             if (prm.flanger > 0.001f) {
                 flPh2 += 2.0 * M_PI * 0.22 / sr; if (flPh2 > 2.0 * M_PI) flPh2 -= 2.0 * M_PI;
-                const double d = (0.0006 + 0.0045 * (0.5 + 0.5 * std::sin(flPh2))) * sr;
+                const double d = (0.0006 + 0.0045 * (0.5 + 0.5 * fsin((float) flPh2))) * sr;
                 const float ol = readBuf(flL, modW, d), orr = readBuf(flR, modW, d);
                 flL[(size_t) (modW & fm)] = yl + 0.65f * ol; flR[(size_t) (modW & fm)] = yr + 0.65f * orr;
                 const float f = prm.flanger;
@@ -578,8 +605,9 @@ void LoopFX::process(float* L, float* R, int n, long loopPos, long loopLen, long
             stLofi += std::clamp(lT - stLofi, -slew, slew);
             if (stMix > 0.0f && stFilt) {
                 float fl = yl, fr = yr;
-                svf(fl, sIc1[0], sIc2[0], stFilt == 1 ? 700.0f : 2200.0f, sr, stFilt == 2);
-                svf(fr, sIc1[1], sIc2[1], stFilt == 1 ? 700.0f : 2200.0f, sr, stFilt == 2);
+                const float gS = stFilt == 1 ? gLp700 : gHp2200;
+                svfK(fl, sIc1[0], sIc2[0], gS, stFilt == 2);
+                svfK(fr, sIc1[1], sIc2[1], gS, stFilt == 2);
                 yl += (fl - yl) * stMix; yr += (fr - yr) * stMix;
             }
             yl *= stGate; yr *= stGate;
@@ -606,10 +634,10 @@ void LoopFX::process(float* L, float* R, int n, long loopPos, long loopLen, long
                             svf3(wr, swIc1[1], swIc2[1], 1200.0f, 0.35f, sr, lp, bp, hp); wr = bp * 0.9f;
                             break;
                         }
-                        case StDrive: wl = std::tanh(6.0f * wl) * 0.55f; wr = std::tanh(6.0f * wr) * 0.55f; break;
+                        case StDrive: wl = ftanh(6.0f * wl) * 0.55f; wr = ftanh(6.0f * wr) * 0.55f; break;
                         case StRing: {
                             stRingPh += 2.0 * M_PI * 280.0 / sr; if (stRingPh > 2.0 * M_PI) stRingPh -= 2.0 * M_PI;
-                            const float m = (float) std::sin(stRingPh); wl *= m; wr *= m;
+                            const float m = fsin((float) stRingPh); wl *= m; wr *= m;
                             break;
                         }
                         case StGate4: {
@@ -640,7 +668,7 @@ void LoopFX::process(float* L, float* R, int n, long loopPos, long loopLen, long
             lkLvl += std::clamp(vT - lkLvl, -slew, slew);
             if (std::abs(lkPan) > 1e-4f) {
                 const float ang = (lkPan + 1.0f) * 0.78539816f;
-                yl *= std::cos(ang) * 1.4142135f; yr *= std::sin(ang) * 1.4142135f;
+                yl *= fcos(ang) * 1.4142135f; yr *= fsin(ang) * 1.4142135f;
             }
             if (lkLvl != 1.0f) { yl *= lkLvl; yr *= lkLvl; }
         }
@@ -650,7 +678,8 @@ void LoopFX::process(float* L, float* R, int n, long loopPos, long loopLen, long
             if (a > 0.001f) {
                 lfCount += 1.0f;
                 if (lfCount >= 1.0f + a * 15.0f) { lfCount = 0.0f; lfHold[0] = yl; lfHold[1] = yr; }
-                const float q = std::pow(2.0f, -(15.0f - a * 12.0f));
+                if (a != lfLast) { lfLast = a; lfQ = std::exp2(-(15.0f - a * 12.0f)); }
+                const float q = lfQ;
                 const float ol = std::round(lfHold[0] / q) * q, orr = std::round(lfHold[1] / q) * q;
                 yl += (ol - yl) * std::min(1.0f, a * 4.0f); yr += (orr - yr) * std::min(1.0f, a * 4.0f);
             } else { lfHold[0] = yl; lfHold[1] = yr; }
@@ -671,10 +700,10 @@ void LoopFX::process(float* L, float* R, int n, long loopPos, long loopLen, long
                 static const double kTr[] = { 1, 2, 4, 8, 1 };
                 const double per = (double) base / (prm.trem == 4 ? 1.0 : kTr[std::clamp(prm.trem, 0, 4)]);
                 const double ph = std::fmod((double) pc, per) / per;
-                const float lfo = (float) (0.5 - 0.5 * std::cos(2.0 * M_PI * ph));
+                const float lfo = 0.5f - 0.5f * fcos((float) (2.0 * M_PI * ph));
                 if (prm.tremPan) {
                     const float ang = (0.5f + (lfo - 0.5f) * prm.tremDepth) * 1.5707963f;
-                    yl *= std::cos(ang) * 1.4142135f; yr *= std::sin(ang) * 1.4142135f;
+                    yl *= fcos(ang) * 1.4142135f; yr *= fsin(ang) * 1.4142135f;
                 } else { const float g = 1.0f - prm.tremDepth * lfo; yl *= g; yr *= g; }
             }
         } else slGain = 1.0f;
@@ -682,13 +711,17 @@ void LoopFX::process(float* L, float* R, int n, long loopPos, long loopLen, long
         if (prm.comp > 0.001f) {
             const float x = std::max(std::abs(yl), std::abs(yr));
             compEnv = x > compEnv ? atkC * compEnv + (1.0f - atkC) * x : relC * compEnv + (1.0f - relC) * x;
-            const float thrDb = -6.0f - 30.0f * prm.comp, ratio = 2.0f + 6.0f * prm.comp;
-            const float eDb = 20.0f * std::log10(std::max(1e-6f, compEnv));
-            const float over = std::max(0.0f, eDb - thrDb);
-            const float grDb = over * (1.0f - 1.0f / ratio);
-            const float mkDb = -thrDb * (1.0f - 1.0f / ratio) * 0.5f;
-            const float gT = std::pow(10.0f, (mkDb - grDb) / 20.0f);
-            compGain += (gT - compGain) * 0.01f;
+            // la curva de ganancia se recalcula cada 8 muestras; el envolvente y el suavizado, en cada una
+            if (--compCnt <= 0) {
+                compCnt = 8;
+                const float thrDb = -6.0f - 30.0f * prm.comp, ratio = 2.0f + 6.0f * prm.comp;
+                const float eDb = 20.0f * std::log10(std::max(1e-6f, compEnv));
+                const float over = std::max(0.0f, eDb - thrDb);
+                const float grDb = over * (1.0f - 1.0f / ratio);
+                const float mkDb = -thrDb * (1.0f - 1.0f / ratio) * 0.5f;
+                compT = std::pow(10.0f, (mkDb - grDb) / 20.0f);
+            }
+            compGain += (compT - compGain) * 0.01f;
             yl *= compGain; yr *= compGain;
         } else compGain = 1.0f;
         // ancho estereo (M/S)
@@ -704,7 +737,7 @@ void LoopFX::process(float* L, float* R, int n, long loopPos, long loopLen, long
                 float gl = 0.0f, gr = 0.0f;
                 for (auto& gr0 : grains) {
                     if (gr0.len <= 0) continue;
-                    const float wnd = 0.5f - 0.5f * std::cos(6.2831853f * (float) gr0.t / (float) gr0.len);
+                    const float wnd = 0.5f - 0.5f * fcos(6.2831853f * (float) gr0.t / (float) gr0.len);
                     const long k = std::min(fzLen - 1, gr0.pos + gr0.t);
                     gl += fzL[(size_t) k] * wnd; gr += fzR[(size_t) k] * wnd;
                     if (++gr0.t >= gr0.len) { gr0.t = 0; gr0.pos = (long) (rng() % (unsigned) std::max<long>(1, fzLen - gr0.len)); }

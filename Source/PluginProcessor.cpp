@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "FastMath.h"
 #include "PluginEditor.h"
 #include <cmath>
 #include <algorithm>
@@ -1384,7 +1385,7 @@ void LareiraProcessor::renderLoop(int i, const LoopView& V, float* L, float* R, 
         const float tgt = x.target * stGain;
         for (int j = 0; j < n; ++j) {
             if (gn < tgt) gn = juce::jmin(tgt, gn + step); else if (gn > tgt) gn = juce::jmax(tgt, gn - step);
-            const float ge = std::sin(gn * 1.5707963f);
+            const float ge = eqIn(gn);
             if (x.semis == 0) { L[j] += coreCopy.getSample(0, j) * ge; R[j] += coreCopy.getSample(1, j) * ge; }
             else { L[j] += b->L[(size_t) p] * ge; R[j] += b->R[(size_t) p] * ge; }
             p += dir; if (p >= len) p = 0; else if (p < 0) p = len - 1;
@@ -1951,7 +1952,7 @@ void LareiraProcessor::processChunk(juce::AudioBuffer<float>& buffer, juce::Midi
                 const float* vr = vbuf.getReadPointer(1);
                 for (int j = 0; j < n; ++j) {
                     if (w < wT) w = juce::jmin(wT, w + step); else if (w > wT) w = juce::jmax(wT, w - step);
-                    const float a = std::cos(w * 1.5707963f), b = std::sin(w * 1.5707963f);
+                    const float a = eqOut(w), b = eqIn(w);
                     if (w >= 1.0f) { L[j] = vl[j]; R[j] = vr[j]; }
                     else { L[j] = L[j] * a + vl[j] * b; R[j] = R[j] * a + vr[j] * b; }
                 }
@@ -1967,7 +1968,7 @@ void LareiraProcessor::processChunk(juce::AudioBuffer<float>& buffer, juce::Midi
                 xfUnit[(size_t) i]->readRange(ol, orr, cnt, (long) v.xfPos, v.xfDir);
                 for (int j = 0; j < cnt; ++j) {
                     const float a = (float) (v.xfLeft - j) / (float) xfN;   // peso de lo viejo
-                    const float go = std::sin(a * 1.5707963f), gn = std::cos(a * 1.5707963f);
+                    const float go = eqIn(a), gn = eqOut(a);
                     L[j] = L[j] * gn + ol[j] * go;
                     R[j] = R[j] * gn + orr[j] * go;
                 }
@@ -2239,15 +2240,17 @@ void LareiraProcessor::processChunk(juce::AudioBuffer<float>& buffer, juce::Midi
             const float* il = sendDel.getReadPointer(0); const float* ir = sendDel.getReadPointer(1);
             auto rd = [N](const std::vector<float>& b, double pos) {
                 while (pos < 0.0) pos += (double) N;
-                const long i0 = (long) pos; const float fr = (float) (pos - (double) i0);
-                const float a = b[(size_t) (i0 % N)], c = b[(size_t) ((i0 + 1) % N)];
+                long i0 = (long) pos; const float fr = (float) (pos - (double) i0);
+                if (i0 >= N) i0 -= N;
+                const long i1 = i0 + 1 < N ? i0 + 1 : 0;
+                const float a = b[(size_t) i0], c = b[(size_t) i1];
                 return a + (c - a) * fr;
             };
             for (int j = 0; j < total; ++j) {
                 dCur += (Dt - dCur) * 0.0004;
                 dModPh += 2.0 * juce::MathConstants<double>::pi * 0.45 / sr;
                 if (dModPh > 2.0 * juce::MathConstants<double>::pi) dModPh -= 2.0 * juce::MathConstants<double>::pi;
-                const double d = dCur + modD * (1.0 + std::sin(dModPh));
+                const double d = modD > 0.0 ? dCur + modD * (1.0 + std::sin(dModPh)) : dCur;
                 const float ol = rd(dlL, (double) dlPos - d), orr = rd(dlR, (double) dlPos - d);
                 float wl, wr;
                 if (mode == 0) { wl = 0.5f * (il[j] + ir[j]) + fb * orr; wr = fb * ol; }
@@ -2261,7 +2264,7 @@ void LareiraProcessor::processChunk(juce::AudioBuffer<float>& buffer, juce::Midi
                 mainOut.addSample(0, j, ol * ret);
                 mainOut.addSample(1, j, orr * ret);
                 if (d2r > 0.0f) { sendRev.addSample(0, j, ol * ret * d2r); sendRev.addSample(1, j, orr * ret * d2r); }
-                dlPos = (dlPos + 1) % N;
+                if (++dlPos >= N) dlPos = 0;
             }
         }
         // reverb: predelay, filtros de entrada y Freeverb

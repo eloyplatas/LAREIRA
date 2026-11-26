@@ -1,4 +1,5 @@
 #include "PitchVoice.h"
+#include "FastMath.h"
 #include "rubberband/RubberBandStretcher.h"
 #include <cmath>
 #include <cstring>
@@ -301,7 +302,7 @@ void PitchVoice::process(const LoopView& v, float* coreL, float* coreR, int n, i
         for (int j = k; j < n; ++j) {
             if (g < s.gainTarget) g = std::min(s.gainTarget, g + xfStep);
             else if (g > s.gainTarget) g = std::max(s.gainTarget, g - xfStep);
-            const float ge = std::sin(g * 1.5707963f);
+            const float ge = eqIn(g);
             ml[(size_t) j] += tl[(size_t) j] * ge;
             mr[(size_t) j] += tr[(size_t) j] * ge;
         }
@@ -320,7 +321,7 @@ void PitchVoice::process(const LoopView& v, float* coreL, float* coreR, int n, i
             for (int j = 0; j < n; ++j) {
                 if (g < csTarget) g = std::min(csTarget, g + xfStep);
                 else if (g > csTarget) g = std::max(csTarget, g - xfStep);
-                const float ge = std::sin(g * 1.5707963f);
+                const float ge = eqIn(g);
                 ml[(size_t) j] += b->L[(size_t) p] * ge;
                 mr[(size_t) j] += b->R[(size_t) p] * ge;
                 if (++p >= b->len) p = 0;
@@ -348,7 +349,7 @@ void PitchVoice::process(const LoopView& v, float* coreL, float* coreR, int n, i
         else if (w > wTarget) w = std::max(wTarget, w - xfStep);
         if (sgPrev < stateGain) sgPrev = std::min(stateGain, sgPrev + xfStep * 0.5f);
         else if (sgPrev > stateGain) sgPrev = std::max(stateGain, sgPrev - xfStep * 0.5f);
-        const float a = std::cos(w * 1.5707963f), b = std::sin(w * 1.5707963f) * sgPrev;
+        const float a = eqOut(w), b = eqIn(w) * sgPrev;
         coreL[j] = coreL[j] * a + ml[(size_t) j] * b;
         coreR[j] = coreR[j] * a + mr[(size_t) j] * b;
     }

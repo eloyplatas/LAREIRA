@@ -22,13 +22,23 @@ set(LAREIRA_SOURCES
     Source/LoopFX.cpp
     Source/StretchVoice.cpp
     core/plugin.cc
-    third_party/rubberband/single/RubberBandSingle.cpp)
+    third_party/rubberband/single/RubberBandSingle.cpp
+    third_party/rubberband/src/ext/kissfft/kiss_fft.c
+    third_party/rubberband/src/ext/kissfft/kiss_fftr.c)
+
+# Rubber Band: KissFFT (float) en lugar de la FFT interna en doble precision (~12 % menos CPU en R3).
+# En macOS se sigue usando vDSP (Accelerate).
+if (NOT APPLE)
+    set_source_files_properties(third_party/rubberband/single/RubberBandSingle.cpp PROPERTIES COMPILE_DEFINITIONS
+        "ALREADY_CONFIGURED;USE_BQRESAMPLER;NO_TIMING;NO_THREADING;NO_THREAD_CHECKS;HAVE_KISSFFT")
+endif()
 
 if (MSVC)
     set_source_files_properties(third_party/rubberband/single/RubberBandSingle.cpp PROPERTIES COMPILE_OPTIONS "/O2;/w")
     set_source_files_properties(core/plugin.cc PROPERTIES COMPILE_OPTIONS "/O2;/w")
 else()
     set_source_files_properties(third_party/rubberband/single/RubberBandSingle.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math;-w")
+    set_source_files_properties(third_party/rubberband/src/ext/kissfft/kiss_fft.c third_party/rubberband/src/ext/kissfft/kiss_fftr.c PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math;-w")
     set_source_files_properties(core/plugin.cc PROPERTIES COMPILE_OPTIONS "-O2;-w")
 endif()
 
@@ -49,7 +59,7 @@ juce_add_plugin(Lareira
 
 juce_generate_juce_header(Lareira)
 target_sources(Lareira PRIVATE ${LAREIRA_SOURCES})
-target_include_directories(Lareira PRIVATE core third_party/rubberband)
+target_include_directories(Lareira PRIVATE core third_party/rubberband third_party/rubberband/src/ext/kissfft)
 target_compile_definitions(Lareira PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
@@ -73,7 +83,7 @@ if (LAREIRA_TESTS)
     function(lareira_test name file)
         juce_add_console_app(${name} PRODUCT_NAME "${name}")
         target_sources(${name} PRIVATE ${file} ${LAREIRA_SOURCES})
-        target_include_directories(${name} PRIVATE core third_party/rubberband Source)
+        target_include_directories(${name} PRIVATE core third_party/rubberband third_party/rubberband/src/ext/kissfft Source)
         target_compile_definitions(${name} PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 LAREIRA_TEST=1
             JucePlugin_Name="Lareira" JucePlugin_IsSynth=0 JucePlugin_WantsMidiInput=1
             JucePlugin_ProducesMidiOutput=1 JucePlugin_IsMidiEffect=0)
@@ -88,6 +98,7 @@ if (LAREIRA_TESTS)
     lareira_test(LareiraV6Test    tests/v6_test.cpp)
     lareira_test(LareiraV7Test    tests/v7_test.cpp)
     lareira_test(LareiraV8Test    tests/v8_test.cpp)
+    lareira_test(LareiraBench     tests/bench.cpp)
 
     juce_add_console_app(LareiraHostTest PRODUCT_NAME "LareiraHostTest")
     target_sources(LareiraHostTest PRIVATE tests/host_test.cpp)

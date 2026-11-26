@@ -120,7 +120,6 @@ private:
     // desgaste
     int passCount = 0;
     long lastPos = -1;
-    double wowPh = 0.0, flPh = 0.0;
     float lpWear[2] = { 0, 0 };
     float dropGain = 1.0f, dropTarget = 1.0f;
     long dropTimer = 0;
@@ -159,6 +158,12 @@ private:
     float tDropG = 1.0f, tDropT = 1.0f; long tDropTimer = 0;
     float disG = 1.0f; uint32_t disSeed = 1;
     float tapeAmt = 0.0f, disAge = 0.0f;
+    // coeficientes en cache (se recalculan solo cuando cambian)
+    float gLp700 = 0.0f, gHp2200 = 0.0f, isoCA = 0.0f, isoCB = 0.0f;
+    float hfDrop = -1.0f, hfAge = -1.0f, hfC = 0.0f;
+    float fltLast = 1e9f, fltG = 0.0f, lfLast = -1.0f, lfQ = 1.0f, compT = 1.0f;
+    int compCnt = 0;
+    long idleSamples = 0;
     float rnd();
 public:
     bool frozen() const { return fzGain > 0.0f; }
